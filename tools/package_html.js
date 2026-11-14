@@ -845,10 +845,10 @@ const PAD_JS = `
         '#pad{position:fixed;inset:0;pointer-events:none;z-index:50;display:none;-webkit-user-select:none;user-select:none}',
         '#pad.on{display:block}',
         // the controls live in two side columns (SIDE wide); the game is shrunk to fit between them
-        '#joy{position:absolute;left:0;bottom:0;width:21vmin;height:70vh;pointer-events:auto;touch-action:none}',
-        '#base{position:absolute;width:18vmin;height:18vmin;margin:-9vmin 0 0 -9vmin;border-radius:50%;',
+        '#joy{position:absolute;left:0;bottom:0;width:34vmin;height:75vh;pointer-events:auto;touch-action:none}',
+        '#base{position:absolute;width:22vmin;height:22vmin;margin:-11vmin 0 0 -11vmin;border-radius:50%;',
         ' background:radial-gradient(circle,rgba(255,255,255,.10),rgba(255,255,255,.22));border:.8vmin solid rgba(255,255,255,.55);box-sizing:border-box}',
-        '#knob{position:absolute;left:50%;top:50%;width:8vmin;height:8vmin;margin:-4vmin 0 0 -4vmin;border-radius:50%;',
+        '#knob{position:absolute;left:50%;top:50%;width:10vmin;height:10vmin;margin:-5vmin 0 0 -5vmin;border-radius:50%;',
         ' background:radial-gradient(circle at 35% 30%,#93c5fd,#2563eb);border:.6vmin solid #fff;box-shadow:0 .6vmin 1.5vmin rgba(0,0,0,.45)}',
         '.pb{position:absolute;width:9.6vmin;height:9.6vmin;margin:-4.8vmin 0 0 -4.8vmin;border-radius:50%;pointer-events:auto;touch-action:none;',
         ' display:flex;align-items:center;justify-content:center;font:900 1.9vmin Verdana,Arial,sans-serif;color:#fff;',
@@ -950,12 +950,12 @@ const PAD_JS = `
     var held = null, ox = 0, oy = 0, jumpArmed = true;
     function home () {
         var b = joy.getBoundingClientRect(), m = Math.min(innerWidth, innerHeight);
-        base.style.left = (0.11 * m) + 'px';
-        base.style.top = (b.height - 0.115 * m) + 'px';
+        base.style.left = (0.13 * m) + 'px';
+        base.style.top = (b.height - 0.135 * m) + 'px';
         knob.style.transform = '';
     }
     function move (e) {
-        var R = Math.min(innerWidth, innerHeight) * 0.09;
+        var R = Math.min(innerWidth, innerHeight) * 0.11;
         var dx = e.clientX - ox, dy = e.clientY - oy, d = Math.sqrt(dx * dx + dy * dy), up = dy;
         if (d > R) { dx = dx * R / d; dy = dy * R / d; }
         knob.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
