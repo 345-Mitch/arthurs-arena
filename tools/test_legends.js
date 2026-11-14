@@ -725,7 +725,7 @@ async function quitTest () {
         },
         'adventure waves': async T => {
             T.click('Adventure Button'); await T.step(3); T.click('Pick Arthur');
-            for (let i = 0; i < 400 && T.clones('Ninja Minion').length === 0; i++) await T.step();
+            for (let i = 0; i < 400 && T.clones('POV Enemy').length === 0; i++) await T.step();
         },
     };
     for (const [name, setup] of Object.entries(cases)) {
@@ -745,6 +745,7 @@ async function quitTest () {
             if (T.get('Fight On') === 1) bad = bad || 'a fight started';
             if (T.sprite('Hero').visible) bad = bad || 'the big Hero showed up';
             if (T.clones('Ninja Minion').length) bad = bad || 'small enemies came in';
+            if (T.clones('POV Enemy').length || T.sprite('POV Hands').visible) bad = bad || 'first-person ADVENTURE kept going';
         }
         out[name] = bad || 'ok';
         if (bad) fail(`quit: after quitting a ${name} and starting BRAWL, ${bad}`);
@@ -798,62 +799,115 @@ async function recoveryTest () {
     return out;
 }
 
-async function adventureTest () {
-    const {vm} = await boot();
+// ---------------------------------------------------------------------------- first-person ADVENTURE
+const povEnemies = T => T.clones('POV Enemy').map(c => {
+    const v = n => c.lookupVariableByNameAndType(n).value;
+    return {c, kind: v('Kind'), z: Number(v('Z')), lane: Number(v('Lane')), mode: v('Mode'), hp: Number(v('HP')),
+            boss: Number(v('Boss')), until: Number(v('Until'))};
+}).filter(e => e.mode !== 'down');
+
+async function startPov (hero = 'Pick Arthur', level = 1) {
+    const {vm, errors} = await boot();
     const T = tools(vm);
     await T.step(10);
+    T.set('Power Level', level);
     T.click('Adventure Button');
     await T.step(3);
-    T.click('Pick Arthur');
-    const out = {stages: []};
-    const expect = [['grunt', 'brute'], ['ninja', 'kage'], ['robot', 'megaspike']];
-    for (let st = 0; st < expect.length; st++) {
-        let frames = 0;
-        while (T.get('Fight On') !== 1 && frames < 30 * 12) { await T.step(); frames++; }
-        if (T.get('Wave Phase') !== 1) return fail(`adventure: stage ${st + 1} did not start with waves`);
-        if (T.sprite('Enemy').visible) fail(`adventure: the boss showed during the waves of stage ${st + 1}`);
-        T.set('Hero Safe Until', 1e12);
-        const kinds = new Set();
-        let waves = 0;
-        frames = 0;
-        // beat every small enemy that shows up
-        while (T.get('Wave Phase') === 1 && frames < 30 * 90) {
-            await T.step();
-            frames++;
-            waves = Math.max(waves, T.get('Wave Num'));
-            for (const c of T.clones('Ninja Minion')) {
-                kinds.add(c.getCostumes()[c.currentCostume].name.split(' ')[0]);
-                if (frames % 10 === 0) {
-                    T.set('Area X', c.x); T.set('Area R', 20); T.set('Area Power', 6); T.set('Area Kind', 'hit');
-                    T.send('area hit');
-                }
-            }
-            if (T.clones('Ninja Minion').length > 3) fail('adventure: more than 3 small enemies at once');
-        }
-        if (T.get('Wave Phase') !== 0) return fail(`adventure: stage ${st + 1} waves never ended (wave ${T.get('Wave Num')}, beaten ${T.get('Beaten')}/${T.get('Wave Total')})`);
-        frames = 0;
-        while (!T.sprite('Enemy').visible && frames < 120) { await T.step(); frames++; }
-        await T.step(40);
-        const boss = T.get('Enemy Name');
-        if (!kinds.has(expect[st][0]) || [...kinds].some(k => k !== expect[st][0])) fail(`adventure: stage ${st + 1} small enemies were ${[...kinds]}`);
-        if (boss !== expect[st][1]) fail(`adventure: stage ${st + 1} boss is ${boss}`);
-        if (!T.sprite('Enemy').visible) fail(`adventure: stage ${st + 1} boss never appeared`);
-        out.stages.push({kinds: [...kinds], waves, boss});
-        // beat the boss, with some damage taken: health carries over (+30)
-        T.set('Hero HP', 40);
-        T.set('Enemy HP', 1);
-        T.set('Enemy Stun Until', 0);
-        T.set('Hit Power', 5);
-        T.send('hero hits');
-        frames = 0;
-        while (T.get('Adv Stage') === st + 1 && frames < 30 * 8) { await T.step(); frames++; }
-        if (T.get('Adv Stage') !== st + 2) return fail(`adventure: did not move on after stage ${st + 1}`);
-        if (T.get('Hero HP') !== 70) fail(`adventure: health after stage ${st + 1} is ${T.get('Hero HP')}, expected 70`);
+    T.click(hero);
+    for (let i = 0; i < 200 && T.get('POV On') !== 1; i++) await T.step();
+    return {T, vm, errors};
+}
+
+function povBot (T, vm) {
+    // aims at the nearest enemy, hits it when it's close, and dodges when one is about to strike
+    let frame = 0, dodgedFor = 0, lastHp = null;
+    const stats = {punches: 0, kicks: 0, dodges: 0, fireballs: 0, hpLost: 0, hitsTaken: 0};
+    const tick = () => {
+        frame++;
+        const hp = T.get('Hero HP');
+        if (lastHp !== null && hp < lastHp) { stats.hpLost += lastHp - hp; stats.hitsTaken++; }
+        lastHp = hp;
+        const now = vm.runtime.ioDevices.clock.projectTimer();
+        const es = povEnemies(T);
+        if (!es.length) { T.set('Joy X', 0); return; }
+        // the one about to hit: dodge it (once per attack)
+        if (es.some(e => e.mode === 'windup')) stats.windupFrames = (stats.windupFrames || 0) + 1;
+        if (process.env.DEBUG_POV && frame % 90 === 0) console.log(frame, now.toFixed(1), JSON.stringify(es.map(e => [e.kind, e.mode, +e.z.toFixed(2), e.lane, +(e.until - now).toFixed(2)])), T.get('POV Attacker'), T.get('Hero HP'));
+        const striker = es.find(e => e.mode === 'windup' && e.until - now < 0.3);
+        if (striker && striker.c.id !== dodgedFor) { T.set('Want Dodge', 1); dodgedFor = striker.c.id; stats.dodges++; return; }
+        const near = es.reduce((a, b) => (b.z < a.z ? b : a));
+        T.set('Joy X', near.lane);
+        if (near.z <= 0.22 && frame % 6 === 0) {
+            if (frame % 18 === 0) { T.set('Want Kick', 1); stats.kicks++; } else { T.set('Want Punch', 1); stats.punches++; }
+        } else if (near.z > 0.4 && frame % 45 === 0) { T.set('Fire Held', 1); stats.fireballs++; } else T.set('Fire Held', 0);
+    };
+    return {tick, stats};
+}
+
+async function povTest () {
+    // the rules of first-person ADVENTURE
+    const {T, vm, errors} = await startPov();
+    const out = {};
+    if (T.get('State') !== 'pov') return fail(`pov: ADVENTURE went to state ${T.get('State')}`);
+    if (!T.sprite('POV Hands').visible) fail('pov: the fists are not showing');
+    if (T.sprite('Hero').visible || T.sprite('Enemy').visible) fail('pov: the side-view fighters are showing');
+    // an enemy walks in from far away
+    let es = [];
+    for (let i = 0; i < 120 && !es.length; i++) { await T.step(); es = povEnemies(T); }
+    if (!es.length) return fail('pov: no enemy came');
+    const z0 = es[0].z;
+    await T.step(30);
+    const z1 = povEnemies(T)[0].z;
+    out.walk = [+z0.toFixed(2), +z1.toFixed(2)];
+    if (!(z1 < z0)) fail(`pov: the enemy did not walk toward you (${z0} -> ${z1})`);
+    // let it reach you and strike: without dodging it hurts, with DODGE it doesn't
+    const hpAt = T.get('Hero HP');
+    let windup = false;
+    for (let i = 0; i < 30 * 12 && T.get('Hero HP') === hpAt; i++) {
+        await T.step();
+        if (povEnemies(T).some(e => e.mode === 'windup')) windup = true;
     }
-    // quitting resets the waves so Story still works
-    T.click('Quit Button');
-    await T.step(10);
-    if (T.get('Wave Phase') !== 0) fail('adventure: Quit left the waves on');
+    out.hurt = hpAt - T.get('Hero HP');
+    if (!windup) fail('pov: no enemy wound up before striking');
+    if (!(out.hurt > 0)) fail('pov: an undodged strike did no damage');
+    // dodge the next strike
+    let dodged = false;
+    const hp2 = T.get('Hero HP');
+    for (let i = 0; i < 30 * 12 && !dodged; i++) {
+        await T.step();
+        const now = vm.runtime.ioDevices.clock.projectTimer();
+        const w = povEnemies(T).find(e => e.mode === 'windup' && e.until - now < 0.3);
+        if (w) {
+            T.set('Want Dodge', 1);
+            for (let k = 0; k < 20; k++) { await T.step(); if (T.get('Pop Text') === 'DODGED!') dodged = true; }
+        }
+    }
+    if (!dodged || T.get('Hero HP') !== hp2) fail(`pov: DODGE did not avoid the strike (dodged ${dodged}, HP ${hp2} -> ${T.get('Hero HP')})`);
+    // punching an enemy in front of you hurts it; aiming at the wrong lane misses
+    const e = povEnemies(T).reduce((a, b) => (b.z < a.z ? b : a));
+    T.set('Joy X', e.lane === 1 ? -1 : 1);
+    await T.step(2);
+    const hpWrong = povEnemies(T).find(x => x.c === e.c).hp;
+    T.set('Want Punch', 1); await T.step(8);
+    const hpAfterWrong = povEnemies(T).find(x => x.c === e.c)?.hp;
+    T.set('Joy X', e.lane); await T.step(2);
+    T.set('Want Punch', 1); await T.step(8);
+    const hpAfterRight = povEnemies(T).find(x => x.c === e.c)?.hp ?? 0;
+    out.punch = [hpWrong, hpAfterWrong, hpAfterRight];
+    if (hpAfterWrong !== hpWrong) fail('pov: a punch at the wrong lane hit');
+    if (!(hpAfterRight < hpWrong)) fail('pov: a punch at the enemy in front did not hurt it');
+    T.set('Joy X', 0);
+    // knocked out: GAME OVER, then RETRY starts the same stage clean
+    T.set('Hero HP', 1); T.set('Dodge Until', 0); T.set('POV Hurt', 5); T.send('pov hurt');
+    for (let i = 0; i < 90 && !T.sprite('Retry Button').visible; i++) await T.step();
+    if (T.get('State') !== 'over' || !T.sprite('Retry Button').visible) fail(`pov: no GAME OVER (state ${T.get('State')})`);
+    T.click('Retry Button');
+    await T.step(60);
+    out.retry = {state: T.get('State'), hp: T.get('Hero HP'), card: T.sprite('Story Card').visible, retry: T.sprite('Retry Button').visible};
+    if (T.get('State') !== 'pov' || T.get('Hero HP') !== T.get('Hero Max') || T.sprite('Story Card').visible || T.sprite('Retry Button').visible) {
+        fail(`pov: RETRY did not restart the stage cleanly ${JSON.stringify(out.retry)}`);
+    }
+    if (errors.length) fail(`pov: engine errors ${errors.slice(0, 2)}`);
     return out;
 }
 
@@ -861,18 +915,9 @@ async function minionHpTest () {
     // small enemies get tougher with your power level, so a powered-up hero can't drop them all in one hit
     const out = {};
     for (const level of [1, 5]) {
-        const {vm} = await boot();
-        const T = tools(vm);
-        await T.step(10);
-        T.set('Power Level', level);
-        T.click('Adventure Button');
-        await T.step(3);
-        T.click('Pick Arthur');
+        const {T} = await startPov('Pick Arthur', level);
         let hp = [];
-        for (let i = 0; i < 30 * 30 && hp.length < 3; i++) {
-            await T.step();
-            hp = T.clones('Ninja Minion').map(c => Number(c.lookupVariableByNameAndType('HP').value)).filter(h => h > 0);
-        }
+        for (let i = 0; i < 30 * 10 && !hp.length; i++) { await T.step(); hp = povEnemies(T).map(e => e.hp); }
         out[level] = Math.max(...hp);
     }
     // a powered-up kick (8 + power level) must not knock one out in a single hit at level 5
@@ -882,52 +927,40 @@ async function minionHpTest () {
 }
 
 async function adventureBotRun () {
-    // the bot plays ADVENTURE with the buttons only
-    const {vm, errors} = await boot();
-    const T = tools(vm);
-    await T.step(10);
+    // the bot plays first-person ADVENTURE: it must clear the waves, beat the bosses and move through the stages
+    const {T, vm, errors} = await startPov();
     if (process.env.ADV_POWER) T.set('Power Level', Number(process.env.ADV_POWER));
-    T.click('Adventure Button');
-    await T.step(3);
-    const bot = makeBot(T, 1);
-    let frames = 0, deaths = 0;
-    // every boss fight: health when it starts, how many hits it took, how long it lasted
-    const bosses = [];
-    let boss = null, lastHp = null;
-    while (T.get('Adv Stage') < 4 && frames < 30 * 60 * 10) {
+    const bot = povBot(T, vm);
+    const out = {stages: [], retries: 0};
+    let frames = 0, stage = 1, seen = new Set(), boss = null, bossHits = 0, lastBossHp = null;
+    while (T.get('Adv Stage') < 4 && frames < 30 * 60 * 12) {
         await T.step();
         frames++;
         bot.tick();
-        const inBoss = T.get('State') === 'fight' && T.get('Wave Phase') === 0 && T.get('Fight On') === 1;
-        if (process.env.DEBUG_ADV) {
-            const key = [T.get('Adv Stage'), T.get('Enemy Name'), T.get('Enemy HP'), T.get('Fight On'), T.get('Wave Phase'), T.get('State'), T.get('Minions')].join(' ');
-            if (key !== bot.lastKey) { process.stdout.write(`f${frames} ${key}\n`); bot.lastKey = key; }
+        for (const e of povEnemies(T)) {
+            if (e.boss) {
+                if (!boss) { boss = {name: e.kind, start: e.hp, max: T.get('Enemy Max')}; lastBossHp = e.hp; }
+                if (e.hp < lastBossHp) bossHits++;
+                lastBossHp = e.hp;
+            } else seen.add(e.kind);
+            if (povEnemies(T).length > 4) fail('adventure bot: too many enemies at once');
         }
-        const hp = T.get('Enemy HP');
-        if (inBoss && !boss) {
-            boss = {name: T.get('Enemy Name'), max: T.get('Enemy Max'), firstHp: hp, hits: 0, frames: 0};
-            lastHp = hp;
+        if (T.get('Adv Stage') !== stage) {
+            out.stages.push({kinds: [...seen].sort(), boss: boss && boss.name, bossHp: boss && `${boss.start}/${boss.max}`, bossHits});
+            if (!boss || boss.start < boss.max * 0.9 || bossHits < 4) fail(`adventure bot: stage ${stage} boss ${JSON.stringify(boss)} went down in ${bossHits} hits`);
+            stage = T.get('Adv Stage'); seen = new Set(); boss = null; bossHits = 0;
         }
-        if (boss) {
-            boss.frames++;
-            if (hp < lastHp) boss.hits++;
-            lastHp = hp;
-            if (!inBoss) {
-                if (hp < 1) bosses.push({name: boss.name, max: boss.max, firstHp: boss.firstHp, hits: boss.hits, seconds: +(boss.frames / 30).toFixed(1)});
-                boss = null;
-            }
-        }
-        if (T.get('State') === 'over' && T.sprite('Retry Button').visible) {
-            deaths++;
-            T.click('Retry Button');
-        }
+        if (T.get('State') === 'over' && T.sprite('Retry Button').visible) { out.retries++; T.click('Retry Button'); }
     }
-    if (T.get('Adv Stage') < 4) fail(`adventure bot: only reached stage ${T.get('Adv Stage')} in 10 minutes (${deaths} retries)`);
-    for (const f of bosses) {
-        if (f.firstHp < f.max * 0.9 || f.hits < 4) fail(`adventure bot: boss ${f.name} went down too fast (started at ${f.firstHp}/${f.max}, ${f.hits} hits)`);
-    }
+    out.minutes = +(frames / 1800).toFixed(1);
+    out.stats = bot.stats;
+    const expect = [['grunt'], ['ninja'], ['robot']];
+    out.stages.forEach((st, i) => {
+        if (JSON.stringify(st.kinds) !== JSON.stringify(expect[i])) fail(`adventure bot: stage ${i + 1} small enemies were ${st.kinds}`);
+    });
+    if (T.get('Adv Stage') < 4) fail(`adventure bot: only reached stage ${T.get('Adv Stage')} in 12 minutes (${out.retries} retries)`);
     if (errors.length) fail(`adventure bot: engine errors ${errors.slice(0, 2)}`);
-    return {minutes: +(frames / 1800).toFixed(1), retries: deaths, ninjaHits: bot.stats.ninjaHits || 0, bosses};
+    return out;
 }
 
 async function whirlTest () {
@@ -1624,7 +1657,7 @@ async function brawlTest () {
     if (want('whirl')) results.whirl = await whirlTest();
     if (want('heli')) results.heli = await heliTest();
     if (want('melee')) results.melee = await meleeChargeTest();
-    if (want('adventure')) results.adventure = await adventureTest();
+    if (want('adventure')) results.pov = await povTest();
     if (want('adventure')) results.adventureBot = await adventureBotRun();
     if (want('brawl')) results.brawl = await brawlTest();
     if (want('net')) results.net = await netTest();

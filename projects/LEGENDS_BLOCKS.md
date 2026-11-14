@@ -5,9 +5,9 @@ Made by `tools/build_legends_sb3.py` from the same blocks that are inside
 
 ## Stage
 
-Costumes: Title, Select, Yard, Woods, Pass, Factory, Fortress, Bamboo, Dojo, Volcano, Castle, Arcade, Ending, Paper, brawl sky, brawl ramps, brawl pagoda, brawl pirate, brawl castle, brawl space, brawl snow, brawl candy, brawl factory, brawl towers, brawl jungle, brawl dino, brawl highway, brawl pond
+Costumes: Title, Select, Yard, Woods, Pass, Factory, Fortress, Bamboo, Dojo, Volcano, Castle, Arcade, Ending, Paper, pov yard, pov bamboo, pov factory, pov volcano, pov castle, brawl sky, brawl ramps, brawl pagoda, brawl pirate, brawl castle, brawl space, brawl snow, brawl candy, brawl factory, brawl towers, brawl jungle, brawl dino, brawl highway, brawl pond
 Sounds: screech, honk, hit, big hit, hurt, ki roar, ki flare, transform, scribble, page, jump, whirl, swing, pickup, super, perfect, ko, charge, charged, fireball, big fireball, boom, spikes, clang, thunder, power up, alarm, poof, shuriken, spike fall, win
-Sprite-only variables: SF Run, New Level, Frames, Second, AS Run, Waves, Near, I, FO Run, ED Run, HD Run, K, Pick, MI, Min X, Max X, Min Y, Max Y, Alive, Zoom To
+Sprite-only variables: SF Run, New Level, Frames, Second, ED Run, HD Run, PV I, Waves, PV Run, PO Run, K, Pick, MI, Min X, Max X, Min Y, Max Y, Alive, Zoom To
 
 ```
 when green flag clicked
@@ -28,6 +28,7 @@ when I receive [show title]
 change [Session] by [1]
 set [State] to [title]
 set [Fight On] to [0]
+set [POV On] to [0]
 set [Wave Phase] to [0]
 switch backdrop to (Title)
 clear graphic effects
@@ -91,7 +92,7 @@ else
             set [Adv Stage] to [1]
             set [Lap] to [1]
             set [Score] to [0]
-            broadcast [adventure stage]
+            broadcast [pov stage]
         else
             set [Wave] to [1]
             broadcast [start fight]
@@ -112,23 +113,23 @@ end
 if <(Mode) = [adventure]> then
     if <(Adv Stage) = [1]> then
         set [Enemy Type] to [3]
-        switch backdrop to (Yard)
+        switch backdrop to (pov yard)
     end
     if <(Adv Stage) = [2]> then
         set [Enemy Type] to [7]
-        switch backdrop to (Bamboo)
+        switch backdrop to (pov bamboo)
     end
     if <(Adv Stage) = [3]> then
         set [Enemy Type] to [5]
-        switch backdrop to (Factory)
+        switch backdrop to (pov factory)
     end
     if <(Adv Stage) = [4]> then
         set [Enemy Type] to [8]
-        switch backdrop to (Volcano)
+        switch backdrop to (pov volcano)
     end
     if <(Adv Stage) = [5]> then
         set [Enemy Type] to [9]
-        switch backdrop to (Castle)
+        switch backdrop to (pov castle)
     end
     set [Pace] to ([1] - ([0.08] * ((Lap) - [1])))
 end
@@ -316,9 +317,7 @@ end
 if <<(Mode) = [arcade]> and <(Page HUD) = [0]>> then
     show variable [Wave]
 else
-    if <not <(Mode) = [adventure]>> then
-        set [Hero HP] to (Hero Max)
-    end
+    set [Hero HP] to (Hero Max)
 end
 delete all of [M X]
 repeat [3]
@@ -619,159 +618,6 @@ end
 ```
 
 ```
-when I receive [adventure stage]
-set [AS Run] to (Session)
-set [Wave Phase] to [1]
-set [Fight On] to [0]
-if <(Adv Stage) = [1]> then
-    set [Pop Text] to [STAGE 1: TRAINING YARD]
-    set [Summon Kind] to [grunt]
-end
-if <(Adv Stage) = [2]> then
-    set [Pop Text] to [STAGE 2: BAMBOO FOREST]
-    set [Summon Kind] to [ninja]
-end
-if <(Adv Stage) = [3]> then
-    set [Pop Text] to [STAGE 3: ROBOT FACTORY]
-    set [Summon Kind] to [robot]
-end
-if <(Adv Stage) = [4]> then
-    set [Pop Text] to [STAGE 4: VOLCANO GATE]
-    set [Summon Kind] to [mix]
-end
-if <(Adv Stage) = [5]> then
-    set [Pop Text] to [STAGE 5: SHADOW CASTLE]
-    set [Summon Kind] to [mix]
-end
-broadcast [start fight]
-wait [0.6] seconds
-if <not <(AS Run) = (Session)>> then
-    stop [this script]
-end
-broadcast [popup]
-```
-
-> ADVENTURE: a stage starts with waves of small enemies (the boss stays hidden), then the boss comes.
-
-```
-define (aim at nearest)   [run without screen refresh]
-set [Near] to [99999]
-set [I] to [0]
-repeat [3]
-    change [I] by [1]
-    if <<(item (I) of [M X]) < [9000]> and <(abs of ((item (I) of [M X]) - (Hero X))) < (Near)>> then
-        set [Near] to (abs of ((item (I) of [M X]) - (Hero X)))
-        set [Enemy X] to (item (I) of [M X])
-    end
-end
-```
-
-```
-when I receive [fight on]
-set [FO Run] to (Session)
-if <<(Mode) = [adventure]> and <(Wave Phase) = [1]>> then
-    if <(Adv Stage) = [1]> then
-        set [Waves] to [2]
-    end
-    if <(Adv Stage) = [2]> then
-        set [Waves] to [2]
-    end
-    if <(Adv Stage) = [3]> then
-        set [Waves] to [2]
-    end
-    if <(Adv Stage) = [4]> then
-        set [Waves] to [2]
-    end
-    if <(Adv Stage) = [5]> then
-        set [Waves] to [3]
-    end
-    set [Wave Num] to [0]
-    repeat (Waves)
-        change [Wave Num] by [1]
-        if <<(Adv Stage) = [1]> and <(Wave Num) = [1]>> then
-            set [Wave Total] to ([3] + ((Lap) - [1]))
-        end
-        if <<(Adv Stage) = [1]> and <(Wave Num) = [2]>> then
-            set [Wave Total] to ([4] + ((Lap) - [1]))
-        end
-        if <<(Adv Stage) = [2]> and <(Wave Num) = [1]>> then
-            set [Wave Total] to ([3] + ((Lap) - [1]))
-        end
-        if <<(Adv Stage) = [2]> and <(Wave Num) = [2]>> then
-            set [Wave Total] to ([4] + ((Lap) - [1]))
-        end
-        if <<(Adv Stage) = [3]> and <(Wave Num) = [1]>> then
-            set [Wave Total] to ([4] + ((Lap) - [1]))
-        end
-        if <<(Adv Stage) = [3]> and <(Wave Num) = [2]>> then
-            set [Wave Total] to ([5] + ((Lap) - [1]))
-        end
-        if <<(Adv Stage) = [4]> and <(Wave Num) = [1]>> then
-            set [Wave Total] to ([4] + ((Lap) - [1]))
-        end
-        if <<(Adv Stage) = [4]> and <(Wave Num) = [2]>> then
-            set [Wave Total] to ([5] + ((Lap) - [1]))
-        end
-        if <<(Adv Stage) = [5]> and <(Wave Num) = [1]>> then
-            set [Wave Total] to ([4] + ((Lap) - [1]))
-        end
-        if <<(Adv Stage) = [5]> and <(Wave Num) = [2]>> then
-            set [Wave Total] to ([5] + ((Lap) - [1]))
-        end
-        if <<(Adv Stage) = [5]> and <(Wave Num) = [3]>> then
-            set [Wave Total] to ([6] + ((Lap) - [1]))
-        end
-        set [Beaten] to [0]
-        set [Spawned] to [0]
-        set [Enemy Max] to (Wave Total)
-        set [Enemy HP] to (Wave Total)
-        set [Pop Text] to (join [WAVE ] (join (Wave Num) (join [ of ] (Waves))))
-        broadcast [popup]
-        repeat until <<not <(Beaten) < (Wave Total)>> or <(Fight On) = [0]>>
-            if <<(Minions) < [3]> and <(Spawned) < (Wave Total)>> then
-                change [Spawned] by [1]
-                set [Summon Count] to [1]
-                broadcast [ninja summon]
-                wait [0.45] seconds
-                if <not <(FO Run) = (Session)>> then
-                    stop [this script]
-                end
-            end
-            set [Enemy HP] to ((Wave Total) - (Beaten))
-            (aim at nearest)
-        end
-        if <(Fight On) = [0]> then
-            stop [this script]
-        end
-        wait [0.8] seconds
-        if <not <(FO Run) = (Session)>> then
-            stop [this script]
-        end
-    end
-    broadcast [load enemy] and wait
-    if <not <(FO Run) = (Session)>> then
-        stop [this script]
-    end
-    set [Wave Phase] to [0]
-    set [Enemy X] to [170]
-    start sound (alarm)
-    set [Banner] to [boss]
-    broadcast [banner]
-    broadcast [boss enter] and wait
-    if <not <(FO Run) = (Session)>> then
-        stop [this script]
-    end
-    wait [0.6] seconds
-    if <not <(FO Run) = (Session)>> then
-        stop [this script]
-    end
-    broadcast [fight on]
-end
-```
-
-> The waves: small enemies come in (up to 3 at once) until the wave is beaten; the enemy bar shows how many are left. Then the boss arrives with a BOSS FIGHT! warning.
-
-```
 when I receive [enemy hurt]
 start sound (hit)
 ```
@@ -923,35 +769,6 @@ if <(Mode) = [story]> then
     end
 else
     if <(Mode) = [adventure]> then
-        start sound (win)
-        set [Banner] to [stage clear]
-        broadcast [banner]
-        change [Score] by ([800] + ((Hero HP) * [5]))
-        set [XP Gain] to [2]
-        broadcast [gain xp]
-        change [Hero HP] by [30]
-        if <(Hero HP) > (Hero Max)> then
-            set [Hero HP] to (Hero Max)
-        end
-        if <(Score) > (Best)> then
-            set [Best] to (Score)
-        end
-        wait [2] seconds
-        if <not <(ED Run) = (Session)>> then
-            stop [this script]
-        end
-        change [Adv Stage] by [1]
-        if <(Adv Stage) > [5]> then
-            set [Adv Stage] to [1]
-            change [Lap] by [1]
-            set [Pop Text] to (join [LAP ] (join (Lap) [! Enemies are tougher!]))
-            broadcast [popup]
-            wait [1] seconds
-            if <not <(ED Run) = (Session)>> then
-                stop [this script]
-            end
-        end
-        broadcast [adventure stage]
     else
         start sound (win)
         set [Banner] to [wave clear]
@@ -981,7 +798,7 @@ else
 end
 ```
 
-> Adventure: heal and go on to the next stage. Story: next chapter, or the ending after the Shadow King. Arcade: heal a little and start the next, harder wave.
+> Story: next chapter, or the ending after the Shadow King. Arcade: heal a little and start the next, harder wave.
 
 ```
 when I receive [hero down]
@@ -1109,6 +926,262 @@ start sound (pickup)
 ```
 when I receive [page]
 start sound (page)
+```
+
+```
+when I receive [pov stage]
+set [PV Run] to (Session)
+set [State] to [pov]
+set [Mode] to [adventure]
+set [POV On] to [0]
+set [Fight On] to [0]
+set [Wave Phase] to [1]
+broadcast [pov clear] and wait
+if <not <(PV Run) = (Session)>> then
+    stop [this script]
+end
+set [POV Alive] to [0]
+set [POV Attacker] to [0]
+set [POV Boss Alive] to [0]
+set [POV Fire On] to [0]
+set [Dodge Until] to [0]
+if <(Adv Stage) = [1]> then
+    switch backdrop to (pov yard)
+    set [Pop Text] to [STAGE 1: TRAINING YARD]
+end
+if <(Adv Stage) = [2]> then
+    switch backdrop to (pov bamboo)
+    set [Pop Text] to [STAGE 2: BAMBOO FOREST]
+end
+if <(Adv Stage) = [3]> then
+    switch backdrop to (pov factory)
+    set [Pop Text] to [STAGE 3: ROBOT FACTORY]
+end
+if <(Adv Stage) = [4]> then
+    switch backdrop to (pov volcano)
+    set [Pop Text] to [STAGE 4: VOLCANO GATE]
+end
+if <(Adv Stage) = [5]> then
+    switch backdrop to (pov castle)
+    set [Pop Text] to [STAGE 5: SHADOW CASTLE]
+end
+broadcast [popup]
+set [Banner] to [ready]
+broadcast [banner]
+wait [1.2] seconds
+if <not <(PV Run) = (Session)>> then
+    stop [this script]
+end
+set [Banner] to [fight]
+broadcast [banner]
+set [POV On] to [1]
+if <(Adv Stage) = [1]> then
+    set [Waves] to [2]
+end
+if <(Adv Stage) = [2]> then
+    set [Waves] to [2]
+end
+if <(Adv Stage) = [3]> then
+    set [Waves] to [2]
+end
+if <(Adv Stage) = [4]> then
+    set [Waves] to [2]
+end
+if <(Adv Stage) = [5]> then
+    set [Waves] to [3]
+end
+set [Wave Num] to [0]
+repeat (Waves)
+    change [Wave Num] by [1]
+    if <<(Adv Stage) = [1]> and <(Wave Num) = [1]>> then
+        set [Wave Total] to ([3] + ((Lap) - [1]))
+    end
+    if <<(Adv Stage) = [1]> and <(Wave Num) = [2]>> then
+        set [Wave Total] to ([4] + ((Lap) - [1]))
+    end
+    if <<(Adv Stage) = [2]> and <(Wave Num) = [1]>> then
+        set [Wave Total] to ([3] + ((Lap) - [1]))
+    end
+    if <<(Adv Stage) = [2]> and <(Wave Num) = [2]>> then
+        set [Wave Total] to ([4] + ((Lap) - [1]))
+    end
+    if <<(Adv Stage) = [3]> and <(Wave Num) = [1]>> then
+        set [Wave Total] to ([4] + ((Lap) - [1]))
+    end
+    if <<(Adv Stage) = [3]> and <(Wave Num) = [2]>> then
+        set [Wave Total] to ([5] + ((Lap) - [1]))
+    end
+    if <<(Adv Stage) = [4]> and <(Wave Num) = [1]>> then
+        set [Wave Total] to ([4] + ((Lap) - [1]))
+    end
+    if <<(Adv Stage) = [4]> and <(Wave Num) = [2]>> then
+        set [Wave Total] to ([5] + ((Lap) - [1]))
+    end
+    if <<(Adv Stage) = [5]> and <(Wave Num) = [1]>> then
+        set [Wave Total] to ([4] + ((Lap) - [1]))
+    end
+    if <<(Adv Stage) = [5]> and <(Wave Num) = [2]>> then
+        set [Wave Total] to ([5] + ((Lap) - [1]))
+    end
+    if <<(Adv Stage) = [5]> and <(Wave Num) = [3]>> then
+        set [Wave Total] to ([6] + ((Lap) - [1]))
+    end
+    set [Beaten] to [0]
+    set [Spawned] to [0]
+    set [Enemy Max] to (Wave Total)
+    set [Enemy HP] to (Wave Total)
+    set [Pop Text] to (join [WAVE ] (join (Wave Num) (join [ of ] (Waves))))
+    broadcast [popup]
+    repeat until <<not <(Beaten) < (Wave Total)>> or <(POV On) = [0]>>
+        if <<(POV Alive) < [3]> and <(Spawned) < (Wave Total)>> then
+            change [Spawned] by [1]
+            if <(Adv Stage) = [1]> then
+                set [POV Spawn Kind] to [grunt]
+            end
+            if <(Adv Stage) = [2]> then
+                set [POV Spawn Kind] to [ninja]
+            end
+            if <(Adv Stage) = [3]> then
+                set [POV Spawn Kind] to [robot]
+            end
+            if <(Adv Stage) = [4]> then
+                set [PV I] to (pick random [1] to [3])
+                if <(PV I) = [1]> then
+                    set [POV Spawn Kind] to [ninja]
+                end
+                if <(PV I) = [2]> then
+                    set [POV Spawn Kind] to [grunt]
+                end
+                if <(PV I) = [3]> then
+                    set [POV Spawn Kind] to [robot]
+                end
+            end
+            if <(Adv Stage) = [5]> then
+                set [PV I] to (pick random [1] to [3])
+                if <(PV I) = [1]> then
+                    set [POV Spawn Kind] to [ninja]
+                end
+                if <(PV I) = [2]> then
+                    set [POV Spawn Kind] to [grunt]
+                end
+                if <(PV I) = [3]> then
+                    set [POV Spawn Kind] to [robot]
+                end
+            end
+            broadcast [pov spawn]
+            wait [0.9] seconds
+            if <not <(PV Run) = (Session)>> then
+                stop [this script]
+            end
+        end
+        set [Enemy HP] to ((Wave Total) - (Beaten))
+    end
+    if <(POV On) = [0]> then
+        stop [this script]
+    end
+    wait [0.8] seconds
+    if <not <(PV Run) = (Session)>> then
+        stop [this script]
+    end
+end
+broadcast [load enemy] and wait
+if <not <(PV Run) = (Session)>> then
+    stop [this script]
+end
+set [Wave Phase] to [0]
+set [POV Boss Alive] to [1]
+set [Enemy HP] to (Enemy Max)
+start sound (alarm)
+set [Banner] to [boss]
+broadcast [banner]
+broadcast [pov boss]
+wait until <<(POV Boss Alive) = [0]> or <(POV On) = [0]>>
+if <not <(PV Run) = (Session)>> then
+    stop [this script]
+end
+if <(POV On) = [0]> then
+    stop [this script]
+end
+set [POV On] to [0]
+start sound (win)
+set [Banner] to [stage clear]
+broadcast [banner]
+change [Score] by ([800] + ((Hero HP) * [5]))
+if <(Score) > (Best)> then
+    set [Best] to (Score)
+end
+set [XP Gain] to [2]
+broadcast [gain xp]
+change [Hero HP] by [30]
+if <(Hero HP) > (Hero Max)> then
+    set [Hero HP] to (Hero Max)
+end
+wait [2] seconds
+if <not <(PV Run) = (Session)>> then
+    stop [this script]
+end
+change [Adv Stage] by [1]
+if <(Adv Stage) > [5]> then
+    set [Adv Stage] to [1]
+    change [Lap] by [1]
+    set [Pop Text] to (join [LAP ] (join (Lap) [! Enemies are tougher!]))
+    broadcast [popup]
+    wait [1] seconds
+    if <not <(PV Run) = (Session)>> then
+        stop [this script]
+    end
+end
+broadcast [pov stage]
+```
+
+> ADVENTURE (first person): waves of small enemies walk at you, then the stage's boss. Beat it to heal and go on; after the Shadow Castle the stages go round again, tougher.
+
+```
+when I receive [pov hurt]
+if <(POV On) = [1]> then
+    if <(Dodge Until) > (timer)> then
+        set [Pop Text] to [DODGED!]
+        broadcast [popup]
+        start sound (perfect)
+        if <(Super) < [100]> then
+            change [Super] by [6]
+            if <not <(Super) < [100]>> then
+                set [Super] to [100]
+            end
+        end
+    else
+        change [Hero HP] by ([-1] * (POV Hurt))
+        set [Combo] to [0]
+        start sound (hurt)
+        broadcast [pov flash red]
+        broadcast [shake]
+        if <(Hero HP) < [1]> then
+            set [PO Run] to (Session)
+            set [Hero HP] to [0]
+            set [POV On] to [0]
+            set [State] to [over]
+            broadcast [pov clear]
+            start sound (ko)
+            set [Banner] to [ko]
+            broadcast [banner]
+            if <(Score) > (Best)> then
+                set [Best] to (Score)
+            end
+            wait [1.6] seconds
+            if <not <(PO Run) = (Session)>> then
+                stop [this script]
+            end
+            broadcast [game over]
+        end
+    end
+end
+```
+
+> An enemy's hit lands unless you were dodging. Out of health: GAME OVER (RETRY starts the stage again).
+
+```
+when I receive [big hit sfx]
+start sound (big hit)
 ```
 
 ```
@@ -2984,6 +3057,11 @@ show
 ```
 
 ```
+when I receive [pov stage]
+hide
+```
+
+```
 when I receive [show title]
 show
 ```
@@ -3713,7 +3791,7 @@ forever
             end
         end
     else
-        if <not <(State) = [brawl]>> then
+        if <<not <(State) = [brawl]>> and <not <(State) = [pov]>>> then
             set [Want Punch] to [0]
             set [Want Kick] to [0]
             set [Want Dodge] to [0]
@@ -5045,25 +5123,6 @@ if <(Wave Phase) = [1]> then
     hide
 end
 ```
-
-```
-when I receive [boss enter]
-clear graphic effects
-set size to (Enemy Size) %
-point in direction [-90]
-set [Enemy Facing] to [-1]
-go to x: [170] y: [-75]
-switch costume to (join (Enemy Name) [ idle])
-set [Smoke X] to [170]
-set [Smoke Y] to ([-75] + [40])
-broadcast [smoke]
-show
-set [Enemy Says] to (Enemy Title)
-wait [1.2] seconds
-set [Enemy Says] to []
-```
-
-> ADVENTURE: the stage boss bursts in after the waves.
 
 ```
 when I receive [scene setup]
@@ -6469,7 +6528,7 @@ Costumes: track
 when green flag clicked
 hide
 forever
-    if <<(State) = [fight]> and <(Page HUD) = [0]>> then
+    if <<<(State) = [fight]> or <(State) = [pov]>> and <(Page HUD) = [0]>> then
         go to x: [-228] y: [156]
         show
     else
@@ -6487,7 +6546,7 @@ Sprite-only variables: Pct
 when green flag clicked
 hide
 forever
-    if <<(State) = [fight]> and <(Page HUD) = [0]>> then
+    if <<<(State) = [fight]> or <(State) = [pov]>> and <(Page HUD) = [0]>> then
         set [Pct] to (((Hero HP) / (Hero Max)) * [100])
         if <(Pct) < [1]> then
             set [Pct] to [1]
@@ -6518,7 +6577,7 @@ Costumes: track
 when green flag clicked
 hide
 forever
-    if <<(State) = [fight]> and <(Page HUD) = [0]>> then
+    if <<<(State) = [fight]> or <(State) = [pov]>> and <(Page HUD) = [0]>> then
         go to x: [-228] y: [138]
         show
     else
@@ -6536,7 +6595,7 @@ Sprite-only variables: Pct
 when green flag clicked
 hide
 forever
-    if <<(State) = [fight]> and <(Page HUD) = [0]>> then
+    if <<<(State) = [fight]> or <(State) = [pov]>> and <(Page HUD) = [0]>> then
         set [Pct] to (((Super) / [100]) * [100])
         if <(Pct) < [1]> then
             set [Pct] to [1]
@@ -6565,7 +6624,7 @@ Costumes: track
 when green flag clicked
 hide
 forever
-    if <<(State) = [fight]> and <(Page HUD) = [0]>> then
+    if <<<(State) = [fight]> or <(State) = [pov]>> and <(Page HUD) = [0]>> then
         go to x: [228] y: [156]
         show
     else
@@ -6583,7 +6642,7 @@ Sprite-only variables: Pct
 when green flag clicked
 hide
 forever
-    if <<(State) = [fight]> and <(Page HUD) = [0]>> then
+    if <<<(State) = [fight]> or <(State) = [pov]>> and <(Page HUD) = [0]>> then
         set [Pct] to (((Enemy HP) / (Enemy Max)) * [100])
         if <(Pct) < [1]> then
             set [Pct] to [1]
@@ -6614,7 +6673,7 @@ Costumes: arthur, nova, rocko
 when green flag clicked
 hide
 forever
-    if <<(State) = [fight]> and <(Page HUD) = [0]>> then
+    if <<<(State) = [fight]> or <(State) = [pov]>> and <(Page HUD) = [0]>> then
         switch costume to (Hero Name)
         go to x: [-228] y: [174]
         show
@@ -6632,7 +6691,7 @@ Costumes: rival, ivy, brute, spikebot, megaspike, ninja, kage, quake, shadow, sq
 when green flag clicked
 hide
 forever
-    if <<(State) = [fight]> and <(Page HUD) = [0]>> then
+    if <<<(State) = [fight]> or <(State) = [pov]>> and <(Page HUD) = [0]>> then
         if <(Wave Phase) = [1]> then
             switch costume to (squad)
         else
@@ -6771,6 +6830,14 @@ end
 when I receive [hero hurt]
 if <(Is Clone) = [0]> then
     go to x: (Hero X) y: ([-75] + [50])
+    create clone of (myself)
+end
+```
+
+```
+when I receive [pov spark]
+if <(Is Clone) = [0]> then
+    go to x: (Spark X) y: (Spark Y)
     create clone of (myself)
 end
 ```
@@ -7241,6 +7308,12 @@ set size to [100] %
 
 ```
 when I receive [brawl start]
+hide
+set size to [100] %
+```
+
+```
+when I receive [pov stage]
 hide
 set size to [100] %
 ```
@@ -8302,6 +8375,11 @@ hide
 ```
 
 ```
+when I receive [pov stage]
+hide
+```
+
+```
 when this sprite clicked
 hide
 if <(Mode) = [arcade]> then
@@ -8316,7 +8394,7 @@ if <(Mode) = [brawl]> then
 else
     if <(Mode) = [adventure]> then
         set [Hero HP] to (Hero Max)
-        broadcast [adventure stage]
+        broadcast [pov stage]
     else
         broadcast [start fight]
     end
@@ -8364,6 +8442,11 @@ hide
 ```
 
 ```
+when I receive [pov stage]
+hide
+```
+
+```
 when this sprite clicked
 hide
 broadcast [show title]
@@ -8399,6 +8482,15 @@ end
 ```
 when I receive [brawl end]
 hide
+```
+
+```
+when I receive [pov stage]
+if <(Page HUD) = [0]> then
+    go to x: [0] y: [165]
+    show
+    go to [front] layer
+end
 ```
 
 ```
@@ -8441,6 +8533,597 @@ broadcast [show title]
 ```
 
 > Back to the title at any time.
+
+## POV Enemy
+
+Costumes: ninja idle, ninja walk 1, ninja walk 2, ninja windup, ninja strike, ninja hurt, grunt idle, grunt walk 1, grunt walk 2, grunt windup, grunt strike, grunt hurt, robot idle, robot walk 1, robot walk 2, robot windup, robot strike, robot hurt, brute idle, brute walk 1, brute walk 2, brute windup, brute strike, brute hurt, megaspike idle, megaspike walk 1, megaspike walk 2, megaspike windup, megaspike strike, megaspike hurt, kage idle, kage walk 1, kage walk 2, kage windup, kage strike, kage hurt, quake idle, quake walk 1, quake walk 2, quake windup, quake strike, quake hurt, shadow idle, shadow walk 1, shadow walk 2, shadow windup, shadow strike, shadow hurt
+Sprite-only variables: Is Clone, Kind, Z, Lane, Cur X, HP, Boss, Mode, Until, Speed, Power, Id, Base, Stop, Next Special, Next Lane, Summoned, Lane Pick
+
+```
+when green flag clicked
+hide
+set [Is Clone] to [0]
+```
+
+```
+when I receive [pov spawn]
+if <(Is Clone) = [0]> then
+    set [Kind] to (POV Spawn Kind)
+    set [Boss] to [0]
+    set [Lane Pick] to (pick random [-1] to [1])
+    set [Lane] to (Lane Pick)
+    create clone of (myself)
+end
+```
+
+> Only the original makes new enemies (clones hear messages too).
+
+```
+when I receive [pov boss]
+if <(Is Clone) = [0]> then
+    set [Kind] to (Enemy Name)
+    set [Boss] to [1]
+    set [Lane] to [0]
+    create clone of (myself)
+end
+```
+
+```
+when I start as a clone
+set [Is Clone] to [1]
+change [POV Next Id] by [1]
+set [Id] to (POV Next Id)
+change [POV Alive] by [1]
+set [Z] to [1]
+set [Cur X] to ((Lane) * [150])
+set [Mode] to [walk]
+clear graphic effects
+if <(Boss) = [1]> then
+    set [HP] to (Enemy Max)
+    set [Power] to (Enemy Power)
+    set [Speed] to [0.004]
+    set [Base] to [230]
+    set [Stop] to [0.18]
+    set [Next Special] to ((timer) + [5])
+    set [Next Lane] to ((timer) + [3])
+    set [Summoned] to [0]
+else
+    set [HP] to (round ((([7] + ([2] * (Difficulty))) * ([1] + ([0.35] * ((Power Level) - [1])))) + ([2] * ((Lap) - [1]))))
+    set [Power] to (round (([3] + ([2] * (Difficulty))) * ([1] + ([0.15] * ((Lap) - [1])))))
+    set [Base] to [160]
+    set [Stop] to [0.16]
+    if <(Kind) = [grunt]> then
+        set [Speed] to [0.006]
+    end
+    if <(Kind) = [ninja]> then
+        set [Speed] to [0.008]
+    end
+    if <(Kind) = [robot]> then
+        set [Speed] to [0.01]
+    end
+    if <(Kind) = [robot]> then
+        set [Base] to [130]
+    end
+end
+show
+go to x: ((Cur X) * ([1] / ([1] + ([4] * (Z))))) y: ([40] + ([-190] * ([1] / ([1] + ([4] * (Z))))))
+set size to ((Base) * ([1] / ([1] + ([4] * (Z))))) %
+repeat until <<(Mode) = [down]> or <(State) = [title]>>
+    if <(POV On) = [1]> then
+        (enemy frame)
+    end
+end
+if <(POV Attacker) = (Id)> then
+    set [POV Attacker] to [0]
+end
+change [POV Alive] by [-1]
+if <(Boss) = [1]> then
+    set [Enemy HP] to [0]
+    set [POV Boss Alive] to [0]
+    change [Score] by [500]
+else
+    change [Beaten] by [1]
+    change [Score] by [100]
+end
+switch costume to (join (Kind) [ hurt])
+broadcast [big hit sfx]
+repeat [10]
+    change [Z] by [0.03]
+    go to x: ((Cur X) * ([1] / ([1] + ([4] * (Z))))) y: ([40] + ([-190] * ([1] / ([1] + ([4] * (Z))))))
+    set size to ((Base) * ([1] / ([1] + ([4] * (Z))))) %
+    change [ghost] effect by [10]
+    turn right [4] degrees
+end
+delete this clone
+```
+
+> One enemy walking at you. Its Mode is its state: walk, ready, windup, strike, recover, hurt, down.
+
+```
+define (enemy frame)   [run without screen refresh]
+if <(Mode) = [walk]> then
+    change [Z] by ([-1] * (Speed))
+    if <((floor of ((timer) * [5])) mod [2]) = [0]> then
+        switch costume to (join (Kind) [ walk 1])
+    else
+        switch costume to (join (Kind) [ walk 2])
+    end
+    if <not <(Z) > (Stop)>> then
+        set [Z] to (Stop)
+        set [Mode] to [ready]
+        set [Until] to ((timer) + (pick random [0.3] to [1.2]))
+    end
+end
+if <(Mode) = [ready]> then
+    switch costume to (join (Kind) [ idle])
+    if <(Z) > (Stop)> then
+        change [Z] by ([-0.5] * (Speed))
+    end
+    if <<<(timer) > (Until)> and <(POV Attacker) = [0]>> and <(POV On) = [1]>> then
+        set [POV Attacker] to (Id)
+        set [Mode] to [windup]
+        set [Until] to ((timer) + ([1] - ([0.08] * (Difficulty))))
+    end
+end
+if <(Mode) = [windup]> then
+    switch costume to (join (Kind) [ windup])
+    set [brightness] effect to ([30] * ((round ((timer) * [10])) mod [2]))
+    if <(timer) > (Until)> then
+        set [brightness] effect to [0]
+        set [Mode] to [strike]
+        set [Until] to ((timer) + [0.25])
+        set [POV Hurt] to (Power)
+        broadcast [pov hurt]
+    end
+end
+if <(Mode) = [strike]> then
+    switch costume to (join (Kind) [ strike])
+    if <(timer) > (Until)> then
+        set [Mode] to [recover]
+        set [Until] to ((timer) + (pick random [1.0] to [1.8]))
+        if <(POV Attacker) = (Id)> then
+            set [POV Attacker] to [0]
+        end
+    end
+end
+if <(Mode) = [recover]> then
+    switch costume to (join (Kind) [ idle])
+    if <(Z) > (Stop)> then
+        change [Z] by ([-0.5] * (Speed))
+    end
+    if <(timer) > (Until)> then
+        set [Mode] to [ready]
+        set [Until] to ((timer) + (pick random [0.2] to [0.8]))
+    end
+end
+if <(Mode) = [hurt]> then
+    switch costume to (join (Kind) [ hurt])
+    if <(timer) > (Until)> then
+        set [brightness] effect to [0]
+        if <(Z) > ((Stop) + [0.08])> then
+            set [Mode] to [walk]
+        else
+            set [Mode] to [ready]
+            set [Until] to ((timer) + (pick random [0.4] to [1.0]))
+        end
+    end
+end
+if <(Boss) = [1]> then
+    set [Enemy HP] to (HP)
+    if <<<(timer) > (Next Lane)> and <not <(Mode) = [windup]>>> and <not <(Mode) = [strike]>>> then
+        set [Next Lane] to ((timer) + (pick random [3] to [5]))
+        set [Lane] to (pick random [-1] to [1])
+        if <(Kind) = [kage]> then
+            set [Cur X] to ((Lane) * [150])
+            set [Smoke X] to (Cur X)
+            broadcast [poof sfx]
+            say [Too slow!] for [0.6] seconds
+        end
+    end
+    if <<(timer) > (Next Special)> and <(Mode) = [ready]>> then
+        set [Next Special] to ((timer) + (pick random [5] to [7]))
+        if <<(Kind) = [megaspike]> or <(Kind) = [shadow]>> then
+            set [POV Shot Lane] to (Lane)
+            set [POV Shot Z] to (Z)
+            broadcast [pov shot]
+            say [Dodge THIS!] for [0.8] seconds
+        end
+        if <(Kind) = [brute]> then
+            say [CHARGE!] for [0.8] seconds
+            set [Z] to [0.6]
+            set [Mode] to [walk]
+            set [Speed] to [0.03]
+        end
+        if <(Kind) = [quake]> then
+            say [STOMP!] for [0.8] seconds
+            broadcast [shake]
+        end
+    end
+    if <<(Kind) = [brute]> and <(Mode) = [ready]>> then
+        set [Speed] to [0.004]
+    end
+    if <<<(Kind) = [kage]> and <(Summoned) = [0]>> and <(HP) < ((Enemy Max) / [2])>> then
+        set [Summoned] to [1]
+        say [Ninjas, ATTACK!] for [1] seconds
+        set [POV Spawn Kind] to [ninja]
+        broadcast [pov spawn]
+        broadcast [pov spawn]
+    end
+end
+change [Cur X] by ((((Lane) * [150]) - (Cur X)) * [0.2])
+go to x: ((Cur X) * ([1] / ([1] + ([4] * (Z))))) y: ([40] + ([-190] * ([1] / ([1] + ([4] * (Z))))))
+set size to ((Base) * ([1] / ([1] + ([4] * (Z))))) %
+if <(Z) < [0.35]> then
+    go to [front] layer
+end
+```
+
+```
+when I receive [pov hit]
+if <<<<(Is Clone) = [1]> and <not <(Mode) = [down]>>> and <<(POV Hit Lane) = [99]> or <(Lane) = (POV Hit Lane)>>> and <not <(Z) > (POV Hit Reach)>>> then
+    change [HP] by ([-1] * (POV Hit Power))
+    change [Score] by ([10] * (POV Hit Power))
+    if <(Super) < [100]> then
+        change [Super] by [4]
+        if <not <(Super) < [100]>> then
+            set [Super] to [100]
+            broadcast [super ready]
+        end
+    end
+    if <<(Boss) = [0]> or <not <(Mode) = [windup]>>> then
+        if <(POV Attacker) = (Id)> then
+            set [POV Attacker] to [0]
+        end
+        change [Z] by (POV Hit Push)
+        if <(Z) > [0.9]> then
+            set [Z] to [0.9]
+        end
+    end
+    set [Spark X] to ((Cur X) * ([1] / ([1] + ([4] * (Z)))))
+    set [Spark Y] to ([40] + ([-60] * ([1] / ([1] + ([4] * (Z))))))
+    broadcast [pov spark]
+    broadcast [enemy hurt]
+    set [brightness] effect to [60]
+    if <(HP) < [1]> then
+        set [Mode] to [down]
+    else
+        if <<(Boss) = [0]> or <not <(Mode) = [windup]>>> then
+            set [Mode] to [hurt]
+            set [Until] to ((timer) + [0.3])
+        end
+    end
+end
+```
+
+```
+when green flag clicked
+forever
+    if <<<<<(Is Clone) = [1]> and <(POV Fire On) = [1]>> and <(Lane) = (POV Fire Lane)>> and <(abs of ((Z) - (POV Fire Z))) < [0.06]>> and <not <(Mode) = [down]>>> then
+        set [POV Fire On] to [0]
+        set [POV Hit Lane] to (Lane)
+        set [POV Hit Reach] to [2]
+        set [POV Hit Power] to ([6] + ([2] * ((Power Level) - [1])))
+        set [POV Hit Push] to [0.1]
+        broadcast [pov hit]
+        broadcast [boom]
+    end
+end
+```
+
+```
+when I receive [show title]
+if <(Is Clone) = [1]> then
+    delete this clone
+end
+```
+
+```
+when I receive [choose hero]
+if <(Is Clone) = [1]> then
+    delete this clone
+end
+```
+
+```
+when I receive [brawl start]
+if <(Is Clone) = [1]> then
+    delete this clone
+end
+```
+
+```
+when I receive [pov clear]
+if <(Is Clone) = [1]> then
+    delete this clone
+end
+```
+
+## POV Hands
+
+Costumes: arthur idle, arthur punch L, arthur punch R, arthur kick, arthur dodge L, arthur dodge R, arthur hurt, arthur spin, nova idle, nova punch L, nova punch R, nova kick, nova dodge L, nova dodge R, nova hurt, nova spin, rocko idle, rocko punch L, rocko punch R, rocko kick, rocko dodge L, rocko dodge R, rocko hurt, rocko spin
+Sprite-only variables: Act, Act Until, Side, Side Word, Kick At, Fire Was, Look
+
+```
+when green flag clicked
+hide
+forever
+    if <(State) = [pov]> then
+        set [POV Aim] to [0]
+        if <<(Joy X) > [0.35]> or <key (right arrow) pressed?>> then
+            set [POV Aim] to [1]
+        end
+        if <<(Joy X) < [-0.35]> or <key (left arrow) pressed?>> then
+            set [POV Aim] to [-1]
+        end
+        if <(POV On) = [1]> then
+            if <(Act) = [idle]> then
+                if <(Want Dodge) = [1]> then
+                    set [Want Dodge] to [0]
+                    set [Dodge Until] to ((timer) + [0.5])
+                    broadcast [swing sfx]
+                    set [Side] to ([-1] * (Side))
+                    if <(Side) < [0]> then
+                        set [Side Word] to [L]
+                    else
+                        set [Side Word] to [R]
+                    end
+                    set [Act] to [dodge]
+                    set [Act Until] to ((timer) + [0.5])
+                    set [Look] to (join [dodge ] (Side Word))
+                else
+                    if <<(Want Super) = [1]> and <(Super) = [100]>> then
+                        set [Want Super] to [0]
+                        set [Super] to [0]
+                        set [Pop Text] to (join (Special Name) [!])
+                        broadcast [popup]
+                        broadcast [pov flash white]
+                        broadcast [super flash]
+                        set [Act] to [spin]
+                        set [Act Until] to ((timer) + [0.5])
+                        set [Look] to [spin]
+                        set [POV Hit Lane] to [99]
+                        set [POV Hit Reach] to [2]
+                        set [POV Hit Power] to (Special Power)
+                        set [POV Hit Push] to [0.25]
+                        broadcast [pov hit]
+                    else
+                        if <<<(Want Power) = [1]> and <(Power Level) > [1]>> and <(timer) > (Power Ready At)>> then
+                            set [Want Power] to [0]
+                            set [Power Ready At] to ((timer) + [6])
+                            set [Pop Text] to [THUNDER!]
+                            broadcast [popup]
+                            broadcast [pov flash white]
+                            broadcast [shake]
+                            broadcast [power flash]
+                            set [Act] to [spin]
+                            set [Act Until] to ((timer) + [0.4])
+                            set [Look] to [spin]
+                            set [POV Hit Lane] to [99]
+                            set [POV Hit Reach] to [2]
+                            set [POV Hit Power] to ([6] + ([3] * (Power Level)))
+                            set [POV Hit Push] to [0.15]
+                            broadcast [pov hit]
+                        else
+                            if <(Want Kick) = [1]> then
+                                set [Want Kick] to [0]
+                                if <((timer) - (Kick At)) < [0.8]> then
+                                    set [Kick At] to [0]
+                                    set [Pop Text] to [WHIRLWIND KICK!]
+                                    broadcast [popup]
+                                    broadcast [whirl sfx]
+                                    set [Act] to [spin]
+                                    set [Act Until] to ((timer) + [0.45])
+                                    set [Look] to [spin]
+                                    set [POV Hit Lane] to [99]
+                                    set [POV Hit Reach] to [0.3]
+                                    set [POV Hit Power] to ([8] + ((Power Level) - [1]))
+                                    set [POV Hit Push] to [0.05]
+                                    broadcast [pov hit]
+                                else
+                                    set [Kick At] to (timer)
+                                    broadcast [swing sfx]
+                                    set [Act] to [kick]
+                                    set [Act Until] to ((timer) + [0.3])
+                                    set [Look] to [kick]
+                                    set [POV Hit Lane] to (POV Aim)
+                                    set [POV Hit Reach] to [0.27]
+                                    set [POV Hit Power] to ((Kick Power) + ((Power Level) - [1]))
+                                    set [POV Hit Push] to [0.05]
+                                    broadcast [pov hit]
+                                end
+                            else
+                                if <(Want Punch) = [1]> then
+                                    set [Want Punch] to [0]
+                                    set [Side] to ([-1] * (Side))
+                                    if <(Side) < [0]> then
+                                        set [Side Word] to [L]
+                                    else
+                                        set [Side Word] to [R]
+                                    end
+                                    broadcast [swing sfx]
+                                    set [Act] to [punch]
+                                    set [Act Until] to ((timer) + [0.18])
+                                    set [Look] to (join [punch ] (Side Word))
+                                    set [POV Hit Lane] to (POV Aim)
+                                    set [POV Hit Reach] to [0.23]
+                                    set [POV Hit Power] to ((Punch Power) + ((Power Level) - [1]))
+                                    set [POV Hit Push] to [0]
+                                    broadcast [pov hit]
+                                else
+                                    if <<<(Fire Held) = [1]> and <(Fire Was) = [0]>> and <(POV Fire On) = [0]>> then
+                                        set [POV Fire Lane] to (POV Aim)
+                                        set [POV Fire Z] to [0.05]
+                                        set [POV Fire On] to [1]
+                                        set [Fire Power] to [50]
+                                        broadcast [fire]
+                                        set [Act] to [punch]
+                                        set [Act Until] to ((timer) + [0.2])
+                                        set [Look] to (join [punch ] (Side Word))
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            else
+                if <(timer) > (Act Until)> then
+                    set [Act] to [idle]
+                    set [Look] to [idle]
+                end
+            end
+        else
+            set [Act] to [idle]
+            set [Look] to [idle]
+        end
+        set [Fire Was] to (Fire Held)
+        switch costume to (join (Hero Name) (join [ ] (Look)))
+        go to x: [0] y: ([4] * (sin of ((timer) * [200])))
+        show
+        go to [front] layer
+    else
+        hide
+    end
+end
+```
+
+> Your fists. Act is their state: idle, punch, kick, spin (WHIRLWIND, SUPER, POWER), dodge, hurt. Button presses wait while the fists are busy, then go.
+
+```
+when I receive [pov hurt]
+if <not <(Dodge Until) > (timer)>> then
+    set [Act] to [hurt]
+    set [Act Until] to ((timer) + [0.35])
+    set [Look] to [hurt]
+end
+```
+
+## POV Aim Mark
+
+Costumes: aim
+
+```
+when green flag clicked
+hide
+forever
+    if <(State) = [pov]> then
+        go to x: (((POV Aim) * [150]) * ([1] / ([1] + ([4] * [0.15])))) y: ([40] + ([-190] * ([1] / ([1] + ([4] * [0.15])))))
+        set size to ([160] * ([1] / ([1] + ([4] * [0.15])))) %
+        show
+    else
+        hide
+    end
+end
+```
+
+> Shows which lane you are facing.
+
+## POV Fire
+
+Costumes: fire
+
+```
+when green flag clicked
+hide
+forever
+    if <<(POV Fire On) = [1]> and <(State) = [pov]>> then
+        change [POV Fire Z] by [0.035]
+        if <(POV Fire Z) > [1]> then
+            set [POV Fire On] to [0]
+        end
+        go to x: (((POV Fire Lane) * [150]) * ([1] / ([1] + ([4] * (POV Fire Z))))) y: ([40] + ([-190] * ([1] / ([1] + ([4] * (POV Fire Z))))))
+        set size to ([260] * ([1] / ([1] + ([4] * (POV Fire Z))))) %
+        change y by [70]
+        show
+        go to [front] layer
+    else
+        hide
+    end
+end
+```
+
+> FIRE: a fireball rolls down the lane you face and hits the first enemy in it.
+
+## POV Shot
+
+Costumes: shot
+
+```
+when green flag clicked
+hide
+set [POV Shot On] to [0]
+```
+
+```
+when I receive [pov shot]
+if <(POV Shot On) = [0]> then
+    set [POV Shot On] to [1]
+    broadcast [cannon fire]
+    repeat until <<<(POV Shot Z) < [0.04]> or <not <(State) = [pov]>>> or <(POV On) = [0]>>
+        change [POV Shot Z] by [-0.025]
+        turn right [15] degrees
+        go to x: (((POV Shot Lane) * [150]) * ([1] / ([1] + ([4] * (POV Shot Z))))) y: ([40] + ([-190] * ([1] / ([1] + ([4] * (POV Shot Z))))))
+        set size to ([220] * ([1] / ([1] + ([4] * (POV Shot Z))))) %
+        change y by [60]
+        show
+        go to [front] layer
+    end
+    hide
+    if <<<(POV Shot On) = [1]> and <(POV Aim) = (POV Shot Lane)>> and <(POV On) = [1]>> then
+        set [POV Hurt] to [9]
+        broadcast [pov hurt]
+    end
+    set [POV Shot On] to [0]
+end
+```
+
+> A boss's spiky ball rolls down its lane: DODGE, or step into another lane.
+
+```
+when I receive [show title]
+hide
+set [POV Shot On] to [0]
+```
+
+```
+when I receive [pov clear]
+hide
+set [POV Shot On] to [0]
+```
+
+## POV Flash
+
+Costumes: red, white
+
+```
+when green flag clicked
+hide
+```
+
+```
+when I receive [pov flash red]
+switch costume to (red)
+go to x: [0] y: [0]
+set [ghost] effect to [45]
+show
+go to [front] layer
+repeat [6]
+    change [ghost] effect by [9]
+end
+hide
+```
+
+```
+when I receive [pov flash white]
+switch costume to (white)
+go to x: [0] y: [0]
+set [ghost] effect to [45]
+show
+go to [front] layer
+repeat [6]
+    change [ghost] effect by [9]
+end
+hide
+```
 
 ## Brawler
 

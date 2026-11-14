@@ -106,7 +106,7 @@ Tap **BRAWL**, pick your fighter, and fight three CPU fighters at once (ninjas c
 
 ## Adventure
 
-Tap **ADVENTURE** for a journey that keeps going, stage after stage:
+Tap **ADVENTURE** for a journey that keeps going, stage after stage. It is played in **first person**: you see the world through Arthur's eyes, with his fists at the bottom of the screen, and enemies walk up the path toward you.
 
 | Stage | Small enemies | Boss |
 | --- | --- | --- |
@@ -116,6 +116,13 @@ Tap **ADVENTURE** for a journey that keeps going, stage after stage:
 | 4 Volcano Gate | a mix | Quake |
 | 5 Shadow Castle | a mix | Shadow King |
 
+- **Controls (first person):**
+  - **Aim:** push the stick (or the arrow keys) left or right to aim at the left, middle or right lane. A yellow ring shows where you aim.
+  - **PUNCH** hits the enemy in front of you (left and right fists take turns). **KICK** reaches a bit further and pushes them back.
+  - **Double KICK:** tap KICK twice fast for a **whirlwind kick** that hits every lane.
+  - **DODGE:** an enemy raises a fist (or a boss flashes) just before it hits. DODGE then and you take no damage, and you get SUPER for it.
+  - **FIRE** throws a fireball down the lane you aim at. **SUPER** and **POWER** hit every enemy at once.
+- **Bosses** change lanes and have special moves: Brute charges, MASTER KAGE teleports and calls ninjas, MEGA SPIKE and the Shadow King shoot spiky shots (dodge or aim away), and Quake stomps. A boss's wind-up can't be stopped, so get ready to DODGE.
 - **Waves:** each stage starts with waves of small enemies (up to 3 at a time). The bar at the top says **ENEMY WAVE** and shrinks as you beat them. Then the **BOSS FIGHT!** starts. Small enemies get tougher as your power level goes up (like the bosses do), so even a powered-up hero needs a few hits for each one.
 - **Health:** it carries over from stage to stage. Beating a boss gives back 30 and 2 XP.
 - **Lap 2:** after the Shadow King it goes round again as **LAP 2**, then 3 and so on, with tougher enemies and more of them.
@@ -263,7 +270,7 @@ Ideas from Grok's feature plan (pull request #1) that fit the game:
 - **Sound on/off:** the speaker button on the title. The app remembers it.
 - **How to play:** the **?** button on the title.
 - **Practice fight:** the **PRACTICE** button.
-- **Version line:** `v4.3` in the bottom corner of the title.
+- **Version line:** `v4.4` in the bottom corner of the title.
 - **Debug overlay (for Mitch):** tap the version number or press **D** to show FPS, game state, health, enemy, ninjas, power level and BRAWL status.
 
 Grok's other ideas were already in (colour health bars, hit flash, screen shake, dodge, power star = SUPER, try again) or would change the game too much (blocking, rounds, hearts).

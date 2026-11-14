@@ -308,9 +308,10 @@ const HUD_JS = `
         try {
             if (get('State') !== null) {
                 if (Number(get('Page HUD')) !== 1) v('Page HUD').value = 1;
-                var state = get('State'), on = state === 'fight' || (state === 'brawl' && Number(get('Brawl Live')) === 1);
+                // the health bars show in fights, first-person ADVENTURE ('pov') and BRAWL
+                var state = get('State'), on = state === 'fight' || state === 'pov' || (state === 'brawl' && Number(get('Brawl Live')) === 1);
                 hud.classList.toggle('on', on);
-                if (on) { if (state === 'fight') fight(); else brawl(); }
+                if (on) { if (state === 'brawl') brawl(); else fight(); }
             }
         } catch (e) {}
         requestAnimationFrame(tick);
@@ -996,7 +997,7 @@ const PAD_JS = `
     (function tick () {
         if (get('State') !== null) {
             set('Touch Pad', 1);
-            var fighting = get('State') === 'fight' || get('State') === 'brawl';
+            var fighting = get('State') === 'fight' || get('State') === 'brawl' || get('State') === 'pov';
             if (fighting !== pad.classList.contains('on')) {
                 pad.classList.toggle('on', fighting);
                 if (!fighting) { set('Joy X', 0); held = null; }

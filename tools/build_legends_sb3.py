@@ -32,6 +32,9 @@ import sys
 import wave
 import zipfile
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import pov_art  # noqa: E402  (first-person ADVENTURE pictures)
 from xml.sax.saxutils import escape
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,7 +42,7 @@ SB3_PATH = ROOT / "projects" / "arthurs-arena-legends.sb3"
 LISTING_PATH = ROOT / "projects" / "LEGENDS_BLOCKS.md"
 
 GROUND = -75  # y of everyone's feet
-VERSION = "4.3"
+VERSION = "4.4"
 APPLE_HEAL = 25
 
 # ---------------------------------------------------------------- tuning --
@@ -164,12 +167,22 @@ MINION_HP = 7
 MINION_HP_PER_LEVEL = 0.35   # small enemies get tougher with your power level too (x2.4 at level 5)
 # ADVENTURE: stage after stage. Each stage = waves of small enemies, then its boss. After the last stage: LAP 2 (harder).
 ADVENTURE = [
-    dict(name="TRAINING YARD", backdrop="Yard", kind="grunt", waves=(3, 4), boss=3),     # Brute
-    dict(name="BAMBOO FOREST", backdrop="Bamboo", kind="ninja", waves=(3, 4), boss=7),   # MASTER KAGE
-    dict(name="ROBOT FACTORY", backdrop="Factory", kind="robot", waves=(4, 5), boss=5),  # MEGA SPIKE
-    dict(name="VOLCANO GATE", backdrop="Volcano", kind="mix", waves=(4, 5), boss=8),     # Quake
-    dict(name="SHADOW CASTLE", backdrop="Castle", kind="mix", waves=(4, 5, 6), boss=9),  # Shadow King
+    # ADVENTURE is played first-person (through the hero's eyes): pov = the path picture for the stage
+    dict(name="TRAINING YARD", pov="yard", kind="grunt", waves=(3, 4), boss=3),      # Brute
+    dict(name="BAMBOO FOREST", pov="bamboo", kind="ninja", waves=(3, 4), boss=7),    # MASTER KAGE
+    dict(name="ROBOT FACTORY", pov="factory", kind="robot", waves=(4, 5), boss=5),   # MEGA SPIKE
+    dict(name="VOLCANO GATE", pov="volcano", kind="mix", waves=(4, 5), boss=8),      # Quake
+    dict(name="SHADOW CASTLE", pov="castle", kind="mix", waves=(4, 5, 6), boss=9),   # Shadow King
 ]
+# first-person ADVENTURE tuning
+POV_LANE_W = 150          # how far apart the three lanes are (at the front)
+POV_HORIZON = 40          # stage y of the far end of the path
+POV_NEAR = -150           # stage y of an enemy's feet right in front of you
+POV_STOP = 0.16           # how close small enemies come (depth 0 = in your face, 1 = far away)
+POV_BOSS_STOP = 0.18
+POV_REACH = {"punch": 0.23, "kick": 0.27, "spin": 0.3}
+POV_SPEED = {"grunt": 0.006, "ninja": 0.008, "robot": 0.010}   # depth per frame while walking in
+POV_BOSS_SPEED = 0.004
 MINION_KINDS = ("ninja", "grunt", "robot")
 BOSS_WEAPON_POWER = 3
 RAIN_HURT = 8
@@ -2351,6 +2364,397 @@ def marker_svg():
                    + text_el("P1", 15, 13, 9, "#0f172a"))
 
 
+# ======================================================================================================================
+# ADVENTURE, first person: you see through the hero's eyes. Enemies walk at you down a path in three lanes; aim with the
+# joystick, PUNCH / KICK (twice: WHIRLWIND) the one in front, DODGE when one winds up, FIRE down the lane.
+# Waves of small enemies, then the stage's boss. Two small state machines: each enemy (Mode) and the hero's fists (Act).
+# ======================================================================================================================
+POV_VARS = (("POV On", 0), ("POV Aim", 0), ("POV Alive", 0), ("POV Attacker", 0), ("POV Boss Alive", 0),
+            ("POV Spawn Kind", "grunt"), ("POV Hit Lane", 0), ("POV Hit Reach", 0), ("POV Hit Power", 0), ("POV Hit Push", 0),
+            ("POV Hurt", 0), ("Dodge Until", 0), ("POV Fire On", 0), ("POV Fire Z", 0), ("POV Fire Lane", 0),
+            ("POV Shot On", 0), ("POV Shot Z", 0), ("POV Shot Lane", 0), ("Spark X", 0), ("Spark Y", 0), ("POV Next Id", 0))
+
+
+def pov_screen(T, z, lane_x, base):
+    """Place a sprite at depth z (0 near, 1 far) and sideways lane_x (stage units at the front), at base size."""
+    sc = div(1, add(1, mul(4, z)))
+    return [T.goto(mul(lane_x, sc), add(POV_HORIZON, mul(POV_NEAR - POV_HORIZON, sc))), T.size_to(mul(base, sc))]
+
+
+def build_pov(game, s):
+    for st in ADVENTURE:
+        s.costume(f"pov {st['pov']}", pov_art.pov_backdrop_svg(st["pov"]), 240, 180)
+    boss_keys = [e["key"] for e in ENEMIES if e["n"] in [st["boss"] for st in ADVENTURE]]
+
+    # ------------------------------------------------------------------ enemies (clones), a state machine each
+    en = game.sprite("POV Enemy", size=100, rotation="don't rotate")
+    for kind in list(MINION_KINDS) + boss_keys:
+        for pose in pov_art.FRONT_POSES:
+            en.costume(f"{kind} {pose}", pov_art.front_fighter_svg(kind, pose), 50, 168)
+    PE = en
+    for name, value in (("Is Clone", 0), ("Kind", "grunt"), ("Z", 1), ("Lane", 0), ("Cur X", 0), ("HP", 10), ("Boss", 0),
+                        ("Mode", "walk"), ("Until", 0), ("Speed", 0.006), ("Power", 6), ("Id", 0), ("Base", 150),
+                        ("Stop", POV_STOP), ("Next Special", 0), ("Next Lane", 0), ("Summoned", 0), ("Lane Pick", 0)):
+        PE.local(name, value)
+    PE.on_flag(PE.hide(), PE.set("Is Clone", 0))
+
+    def lane_pick():
+        # a new enemy comes in a lane that is free if it can (lanes -1, 0, 1)
+        return [PE.set("Lane Pick", rnd(-1, 1)), PE.set("Lane", V("Lane Pick"))]
+
+    PE.on_msg("pov spawn", PE.if_(eq(V("Is Clone"), 0), [
+        PE.set("Kind", V("POV Spawn Kind")), PE.set("Boss", 0), *lane_pick(), PE.clone(),
+    ]), note="Only the original makes new enemies (clones hear messages too).")
+    PE.on_msg("pov boss", PE.if_(eq(V("Is Clone"), 0), [PE.set("Kind", V("Enemy Name")), PE.set("Boss", 1), PE.set("Lane", 0), PE.clone()]))
+    def wear(pose):
+        return PE.wear(join(V("Kind"), " " + pose))
+
+    min_hp = round_(add(mul(add(MINION_HP, mul(2, V("Difficulty"))), add(1, mul(MINION_HP_PER_LEVEL, sub(V("Power Level"), 1)))),
+                        mul(2, sub(V("Lap"), 1))))
+    PE.on_clone(
+        PE.set("Is Clone", 1), PE.change("POV Next Id", 1), PE.set("Id", V("POV Next Id")), PE.change("POV Alive", 1),
+        PE.set("Z", 1), PE.set("Cur X", mul(V("Lane"), POV_LANE_W)), PE.set("Mode", "walk"), PE.clear_fx(),
+        PE.if_(eq(V("Boss"), 1), [
+            PE.set("HP", V("Enemy Max")), PE.set("Power", V("Enemy Power")), PE.set("Speed", POV_BOSS_SPEED),
+            PE.set("Base", 230), PE.set("Stop", POV_BOSS_STOP), PE.set("Next Special", add(TIMER, 5)),
+            PE.set("Next Lane", add(TIMER, 3)), PE.set("Summoned", 0),
+        ], [
+            PE.set("HP", min_hp), PE.set("Power", round_(mul(add(3, mul(2, V("Difficulty"))), add(1, mul(0.15, sub(V("Lap"), 1)))))),
+            PE.set("Base", 160), PE.set("Stop", POV_STOP),
+            *[PE.if_(eq(V("Kind"), k), [PE.set("Speed", sp)]) for k, sp in POV_SPEED.items()],
+            PE.if_(eq(V("Kind"), "robot"), [PE.set("Base", 130)]),
+        ]),
+        PE.show(),
+        *pov_screen(PE, V("Z"), V("Cur X"), V("Base")),
+        # its life: run its state each frame until it is beaten
+        PE.until(or_(eq(V("Mode"), "down"), eq(V("State"), "title")), [
+            PE.if_(eq(V("POV On"), 1), [PE.call("enemy frame")]),
+        ]),
+        PE.if_(eq(V("POV Attacker"), V("Id")), [PE.set("POV Attacker", 0)]),
+        PE.change("POV Alive", -1),
+        PE.if_(eq(V("Boss"), 1), [PE.set("Enemy HP", 0), PE.set("POV Boss Alive", 0), PE.change("Score", 500)],
+               [PE.change("Beaten", 1), PE.change("Score", 100)]),
+        PE.wear(join(V("Kind"), " hurt")), PE.broadcast("big hit sfx"),
+        PE.repeat(10, [PE.change("Z", 0.03), *pov_screen(PE, V("Z"), V("Cur X"), V("Base")), PE.effect_by("GHOST", 10),
+                       PE.turn(4)]),
+        PE.delete_clone(),
+        note="One enemy walking at you. Its Mode is its state: walk, ready, windup, strike, recover, hurt, down.",
+    )
+
+    windup_secs = sub(1.0, mul(0.08, V("Difficulty")))
+    # each state's job for one frame
+    states = {
+        "walk": [
+            PE.change("Z", mul(-1, V("Speed"))),
+            PE.if_(eq(mod(floor_(mul(TIMER, 5)), 2), 0), [wear("walk 1")], [wear("walk 2")]),
+            PE.if_(not_(gt(V("Z"), V("Stop"))), [PE.set("Z", V("Stop")), PE.set("Mode", "ready"),
+                                                 PE.set("Until", add(TIMER, rnd("0.3", "1.2")))]),
+        ],
+        "ready": [
+            wear("idle"),
+            PE.if_(gt(V("Z"), V("Stop")), [PE.change("Z", mul(-0.5, V("Speed")))]),
+            # one enemy attacks at a time, after a pause; it always winds up first so you can dodge or punch first
+            PE.if_(and_(gt(TIMER, V("Until")), eq(V("POV Attacker"), 0), eq(V("POV On"), 1)), [
+                PE.set("POV Attacker", V("Id")), PE.set("Mode", "windup"), PE.set("Until", add(TIMER, windup_secs)),
+            ]),
+        ],
+        "windup": [
+            wear("windup"),
+            PE.effect("BRIGHTNESS", mul(30, mod(round_(mul(TIMER, 10)), 2))),   # flashing: get ready to dodge!
+            PE.if_(gt(TIMER, V("Until")), [
+                PE.effect("BRIGHTNESS", 0), PE.set("Mode", "strike"), PE.set("Until", add(TIMER, 0.25)),
+                PE.set("POV Hurt", V("Power")), PE.broadcast("pov hurt"),
+            ]),
+        ],
+        "strike": [
+            wear("strike"),
+            PE.if_(gt(TIMER, V("Until")), [PE.set("Mode", "recover"), PE.set("Until", add(TIMER, rnd("1.0", "1.8"))),
+                                           PE.if_(eq(V("POV Attacker"), V("Id")), [PE.set("POV Attacker", 0)])]),
+        ],
+        "recover": [
+            wear("idle"),
+            PE.if_(gt(V("Z"), V("Stop")), [PE.change("Z", mul(-0.5, V("Speed")))]),
+            PE.if_(gt(TIMER, V("Until")), [PE.set("Mode", "ready"), PE.set("Until", add(TIMER, rnd("0.2", "0.8")))]),
+        ],
+        "hurt": [
+            wear("hurt"),
+            PE.if_(gt(TIMER, V("Until")), [PE.effect("BRIGHTNESS", 0),
+                                           PE.if_(gt(V("Z"), add(V("Stop"), 0.08)), [PE.set("Mode", "walk")],
+                                                  [PE.set("Mode", "ready"), PE.set("Until", add(TIMER, rnd("0.4", "1.0")))])]),
+        ],
+    }
+    # bosses: they change lanes now and then, and each has a special move
+    boss_extra = PE.if_(eq(V("Boss"), 1), [
+        PE.set("Enemy HP", V("HP")),
+        PE.if_(and_(gt(TIMER, V("Next Lane")), not_(eq(V("Mode"), "windup")), not_(eq(V("Mode"), "strike"))), [
+            PE.set("Next Lane", add(TIMER, rnd(3, 5))), PE.set("Lane", rnd(-1, 1)),
+            PE.if_(eq(V("Kind"), "kage"), [PE.set("Cur X", mul(V("Lane"), POV_LANE_W)), PE.set("Smoke X", V("Cur X")),
+                                           PE.broadcast("poof sfx"), PE.say("Too slow!", 0.6)]),
+        ]),
+        PE.if_(and_(gt(TIMER, V("Next Special")), eq(V("Mode"), "ready")), [
+            PE.set("Next Special", add(TIMER, rnd(5, 7))),
+            PE.if_(or_(eq(V("Kind"), "megaspike"), eq(V("Kind"), "shadow")), [
+                PE.set("POV Shot Lane", V("Lane")), PE.set("POV Shot Z", V("Z")), PE.broadcast("pov shot"),
+                PE.say("Dodge THIS!", 0.8)]),
+            PE.if_(eq(V("Kind"), "brute"), [PE.say("CHARGE!", 0.8), PE.set("Z", 0.6), PE.set("Mode", "walk"),
+                                            PE.set("Speed", 0.03)]),
+            PE.if_(eq(V("Kind"), "quake"), [PE.say("STOMP!", 0.8), PE.broadcast("shake")]),
+        ]),
+        PE.if_(and_(eq(V("Kind"), "brute"), eq(V("Mode"), "ready")), [PE.set("Speed", POV_BOSS_SPEED)]),
+        # MASTER KAGE calls two ninjas at half health
+        PE.if_(and_(eq(V("Kind"), "kage"), eq(V("Summoned"), 0), lt(V("HP"), div(V("Enemy Max"), 2))), [
+            PE.set("Summoned", 1), PE.say("Ninjas, ATTACK!", 1), PE.set("POV Spawn Kind", "ninja"),
+            PE.broadcast("pov spawn"), PE.broadcast("pov spawn"),
+        ]),
+    ])
+    PE.define(
+        "enemy frame",
+        *[PE.if_(eq(V("Mode"), m), body) for m, body in states.items()],
+        boss_extra,
+        # where it is on screen: slide toward its lane, smaller and higher the further away
+        PE.change("Cur X", mul(sub(mul(V("Lane"), POV_LANE_W), V("Cur X")), 0.2)),
+        *pov_screen(PE, V("Z"), V("Cur X"), V("Base")),
+        PE.if_(lt(V("Z"), 0.35), [PE.front()]),
+    )
+    # being hit: anyone in the lane you aim at (or everyone, for SUPER, POWER and the WHIRLWIND) within reach
+    PE.on_msg("pov hit", PE.if_(and_(eq(V("Is Clone"), 1), not_(eq(V("Mode"), "down")),
+                                     or_(eq(V("POV Hit Lane"), 99), eq(V("Lane"), V("POV Hit Lane"))),
+                                     not_(gt(V("Z"), V("POV Hit Reach")))), [
+        PE.change("HP", mul(-1, V("POV Hit Power"))),
+        PE.change("Score", mul(10, V("POV Hit Power"))),
+        PE.if_(lt(V("Super"), 100), [PE.change("Super", SUPER_PER_HIT),
+                                     PE.if_(not_(lt(V("Super"), 100)), [PE.set("Super", 100), PE.broadcast("super ready")])]),
+        # a hit stops a small enemy's attack; a boss winding up shrugs it off (dodge it!)
+        PE.if_(or_(eq(V("Boss"), 0), not_(eq(V("Mode"), "windup"))), [
+            PE.if_(eq(V("POV Attacker"), V("Id")), [PE.set("POV Attacker", 0)]),
+            PE.change("Z", V("POV Hit Push")), PE.if_(gt(V("Z"), 0.9), [PE.set("Z", 0.9)]),
+        ]),
+        PE.set("Spark X", mul(V("Cur X"), div(1, add(1, mul(4, V("Z")))))),
+        PE.set("Spark Y", add(POV_HORIZON, mul(POV_NEAR - POV_HORIZON + 130, div(1, add(1, mul(4, V("Z"))))))),
+        PE.broadcast("pov spark"), PE.broadcast("enemy hurt"),
+        PE.effect("BRIGHTNESS", 60),
+        PE.if_(lt(V("HP"), 1), [PE.set("Mode", "down")],
+               [PE.if_(or_(eq(V("Boss"), 0), not_(eq(V("Mode"), "windup"))), [PE.set("Mode", "hurt"), PE.set("Until", add(TIMER, 0.3))])]),
+    ]))
+    # a fireball rolling down your lane hits the first enemy it reaches
+    PE.on_flag(PE.forever([
+        PE.if_(and_(eq(V("Is Clone"), 1), eq(V("POV Fire On"), 1), eq(V("Lane"), V("POV Fire Lane")),
+                    lt(abs_(sub(V("Z"), V("POV Fire Z"))), 0.06), not_(eq(V("Mode"), "down"))), [
+            PE.set("POV Fire On", 0), PE.set("POV Hit Lane", V("Lane")), PE.set("POV Hit Reach", 2),
+            PE.set("POV Hit Power", add(6, mul(2, sub(V("Power Level"), 1)))), PE.set("POV Hit Push", 0.1),
+            PE.broadcast("pov hit"), PE.broadcast("boom"),
+        ]),
+    ]))
+    for m in ("show title", "choose hero", "brawl start", "pov clear"):
+        PE.on_msg(m, PE.if_(eq(V("Is Clone"), 1), [PE.delete_clone()]))
+
+    # ------------------------------------------------------------------ the hero's fists, a state machine (Act)
+    hands = game.sprite("POV Hands", size=100, rotation="don't rotate")
+    for h in HEROES:
+        dark = shade(h["color"])
+        for pose in pov_art.HAND_POSES:
+            hands.costume(f"{h['key']} {pose}", pov_art.hands_svg(h["color"], dark, pose), 240, 180)
+    PH = hands
+    for name, value in (("Act", "idle"), ("Act Until", 0), ("Side", 1), ("Side Word", "R"), ("Kick At", 0), ("Fire Was", 0),
+                        ("Look", "idle")):
+        PH.local(name, value)
+
+    def side_word():
+        # left or right fist (they take turns)
+        return [PH.if_(lt(V("Side"), 0), [PH.set("Side Word", "L")], [PH.set("Side Word", "R")])]
+
+    def hit(lane, reach, power, push):
+        return [PH.set("POV Hit Lane", lane), PH.set("POV Hit Reach", reach), PH.set("POV Hit Power", power),
+                PH.set("POV Hit Push", push), PH.broadcast("pov hit")]
+
+    def act(name, secs, look):
+        return [PH.set("Act", name), PH.set("Act Until", add(TIMER, secs)), PH.set("Look", look)]
+    level_bonus = sub(V("Power Level"), 1)
+    on_idle = [
+        # what each button does when the fists are free (presses wait their turn while busy)
+        PH.if_(eq(V("Want Dodge"), 1), [
+            PH.set("Want Dodge", 0), PH.set("Dodge Until", add(TIMER, 0.5)), PH.broadcast("swing sfx"),
+            PH.set("Side", mul(-1, V("Side"))), *side_word(), *act("dodge", 0.5, join("dodge ", V("Side Word"))),
+        ], [PH.if_(and_(eq(V("Want Super"), 1), eq(V("Super"), 100)), [
+            PH.set("Want Super", 0), PH.set("Super", 0), PH.set("Pop Text", join(V("Special Name"), "!")), PH.broadcast("popup"),
+            PH.broadcast("pov flash white"), PH.broadcast("super flash"), *act("spin", 0.5, "spin"),
+            *hit(99, 2, V("Special Power"), 0.25),
+        ], [PH.if_(and_(eq(V("Want Power"), 1), gt(V("Power Level"), 1), gt(TIMER, V("Power Ready At"))), [
+            PH.set("Want Power", 0), PH.set("Power Ready At", add(TIMER, POWER_COOLDOWN)),
+            PH.set("Pop Text", "THUNDER!"), PH.broadcast("popup"), PH.broadcast("pov flash white"), PH.broadcast("shake"),
+            PH.broadcast("power flash"), *act("spin", 0.4, "spin"), *hit(99, 2, add(6, mul(3, V("Power Level"))), 0.15),
+        ], [PH.if_(eq(V("Want Kick"), 1), [
+            PH.set("Want Kick", 0),
+            PH.if_(lt(sub(TIMER, V("Kick At")), DOUBLE_TAP), [
+                PH.set("Kick At", 0), PH.set("Pop Text", "WHIRLWIND KICK!"), PH.broadcast("popup"), PH.broadcast("whirl sfx"),
+                *act("spin", 0.45, "spin"), *hit(99, POV_REACH["spin"], add(WHIRL_HIT * 2, level_bonus), 0.05),
+            ], [
+                PH.set("Kick At", TIMER), PH.broadcast("swing sfx"), *act("kick", 0.3, "kick"),
+                *hit(V("POV Aim"), POV_REACH["kick"], add(V("Kick Power"), level_bonus), 0.05),
+            ]),
+        ], [PH.if_(eq(V("Want Punch"), 1), [
+            PH.set("Want Punch", 0), PH.set("Side", mul(-1, V("Side"))), *side_word(), PH.broadcast("swing sfx"),
+            *act("punch", 0.18, join("punch ", V("Side Word"))),
+            *hit(V("POV Aim"), POV_REACH["punch"], add(V("Punch Power"), level_bonus), 0),
+        ], [PH.if_(and_(eq(V("Fire Held"), 1), eq(V("Fire Was"), 0), eq(V("POV Fire On"), 0)), [
+            PH.set("POV Fire Lane", V("POV Aim")), PH.set("POV Fire Z", 0.05), PH.set("POV Fire On", 1),
+            PH.set("Fire Power", 50), PH.broadcast("fire"), *act("punch", 0.2, join("punch ", V("Side Word"))),
+        ])])])])])]),
+    ]
+    PH.on_flag(
+        PH.hide(),
+        PH.forever([
+            PH.if_(eq(V("State"), "pov"), [
+                # aim: push the joystick (or hold an arrow) left or right to face that lane
+                PH.set("POV Aim", 0),
+                PH.if_(or_(gt(V("Joy X"), 0.35), ("keypressed", "right arrow")), [PH.set("POV Aim", 1)]),
+                PH.if_(or_(lt(V("Joy X"), -0.35), ("keypressed", "left arrow")), [PH.set("POV Aim", -1)]),
+                PH.if_(eq(V("POV On"), 1), [
+                    PH.if_(eq(V("Act"), "idle"), on_idle,
+                           [PH.if_(gt(TIMER, V("Act Until")), [PH.set("Act", "idle"), PH.set("Look", "idle")])]),
+                ], [PH.set("Act", "idle"), PH.set("Look", "idle")]),
+                PH.set("Fire Was", V("Fire Held")),
+                PH.wear(join(V("Hero Name"), join(" ", V("Look")))),
+                # a little bob while standing ready
+                PH.goto(0, mul(4, ("mathop", "sin", mul(TIMER, 200)))),
+                PH.show(), PH.front(),
+            ], [PH.hide()]),
+        ]),
+        note="Your fists. Act is their state: idle, punch, kick, spin (WHIRLWIND, SUPER, POWER), dodge, hurt. "
+             "Button presses wait while the fists are busy, then go.",
+    )
+    PH.on_msg("pov hurt", PH.if_(not_(gt(V("Dodge Until"), TIMER)), [*act("hurt", 0.35, "hurt")]))
+
+    # ------------------------------------------------------------------ the aim mark, fireball, boss shots, flashes
+    aim = game.sprite("POV Aim Mark", size=100, rotation="don't rotate")
+    aim.costume("aim", pov_art.aim_svg(), 60, 20)
+    AM = aim
+    AM.on_flag(AM.hide(), AM.forever([
+        AM.if_(eq(V("State"), "pov"), [*pov_screen(AM, 0.15, mul(V("POV Aim"), POV_LANE_W), 160), AM.show()], [AM.hide()]),
+    ]), note="Shows which lane you are facing.")
+
+    fire = game.sprite("POV Fire", size=100, rotation="don't rotate")
+    fire.costume("fire", glow_svg(), 30, 30)
+    PF2 = fire
+    PF2.on_flag(PF2.hide(), PF2.forever([
+        PF2.if_(and_(eq(V("POV Fire On"), 1), eq(V("State"), "pov")), [
+            PF2.change("POV Fire Z", 0.035),
+            PF2.if_(gt(V("POV Fire Z"), 1), [PF2.set("POV Fire On", 0)]),
+            *pov_screen(PF2, V("POV Fire Z"), mul(V("POV Fire Lane"), POV_LANE_W), 260),
+            PF2.dy(70), PF2.show(), PF2.front(),
+        ], [PF2.hide()]),
+    ]), note="FIRE: a fireball rolls down the lane you face and hits the first enemy in it.")
+
+    shot = game.sprite("POV Shot", size=100, rotation="all around")
+    shot.costume("shot", pov_art.shot_svg(), 30, 30)
+    PS = shot
+    PS.on_flag(PS.hide(), PS.set("POV Shot On", 0))
+    PS.on_msg("pov shot", PS.if_(eq(V("POV Shot On"), 0), [
+        PS.set("POV Shot On", 1), PS.broadcast("cannon fire"),
+        PS.until(or_(lt(V("POV Shot Z"), 0.04), not_(eq(V("State"), "pov")), eq(V("POV On"), 0)), [
+            PS.change("POV Shot Z", -0.025), PS.turn(15),
+            *pov_screen(PS, V("POV Shot Z"), mul(V("POV Shot Lane"), POV_LANE_W), 220), PS.dy(60), PS.show(), PS.front(),
+        ]),
+        PS.hide(),
+        # it hits you unless you DODGE or face another lane (step out of its way)
+        PS.if_(and_(eq(V("POV Shot On"), 1), eq(V("POV Aim"), V("POV Shot Lane")), eq(V("POV On"), 1)),
+               [PS.set("POV Hurt", 9), PS.broadcast("pov hurt")]),
+        PS.set("POV Shot On", 0),
+    ]), note="A boss's spiky ball rolls down its lane: DODGE, or step into another lane.")
+    for m in ("show title", "pov clear"):
+        PS.on_msg(m, PS.hide(), PS.set("POV Shot On", 0))
+
+    flash = game.sprite("POV Flash", size=100, rotation="don't rotate")
+    flash.costume("red", pov_art.flash_svg("#dc2626"), 240, 180)
+    flash.costume("white", pov_art.flash_svg("#ffffff"), 240, 180)
+    FL = flash
+    FL.on_flag(FL.hide())
+    for color in ("red", "white"):
+        FL.on_msg(f"pov flash {color}", FL.wear(color), FL.goto(0, 0), FL.effect("GHOST", 45), FL.show(), FL.front(),
+                  FL.repeat(6, [FL.effect_by("GHOST", 9)]), FL.hide())
+
+    # ------------------------------------------------------------------ the stage: waves, then the boss, then the next stage
+    s.local("PV I", 0)
+    s.local("Waves", 1)
+    pv_still = lambda: still_session(s, "PV Run")  # noqa: E731
+    wave_count = [s.if_(eq(V("Adv Stage"), i), [s.set("Waves", len(st["waves"]))]) for i, st in enumerate(ADVENTURE, start=1)]
+    wave_total = [s.if_(and_(eq(V("Adv Stage"), i), eq(V("Wave Num"), w)), [s.set("Wave Total", add(n, sub(V("Lap"), 1)))])
+                  for i, st in enumerate(ADVENTURE, start=1) for w, n in enumerate(st["waves"], start=1)]
+    kinds = []
+    for i, st in enumerate(ADVENTURE, start=1):
+        pick = ([s.set("POV Spawn Kind", st["kind"])] if st["kind"] != "mix" else
+                [s.set("PV I", rnd(1, len(MINION_KINDS))),
+                 *[s.if_(eq(V("PV I"), k), [s.set("POV Spawn Kind", kind)]) for k, kind in enumerate(MINION_KINDS, start=1)]])
+        kinds.append(s.if_(eq(V("Adv Stage"), i), pick))
+    s.on_msg(
+        "pov stage",
+        remember_session(s, "PV Run"),
+        s.set("State", "pov"), s.set("Mode", "adventure"), s.set("POV On", 0), s.set("Fight On", 0), s.set("Wave Phase", 1),
+        s.broadcast("pov clear", wait=True), pv_still(),
+        s.set("POV Alive", 0), s.set("POV Attacker", 0), s.set("POV Boss Alive", 0), s.set("POV Fire On", 0),
+        s.set("Dodge Until", 0),
+        *[s.if_(eq(V("Adv Stage"), i), [s.backdrop(f"pov {st['pov']}"), s.set("Pop Text", f"STAGE {i}: {st['name']}")])
+          for i, st in enumerate(ADVENTURE, start=1)],
+        s.broadcast("popup"), s.set("Banner", "ready"), s.broadcast("banner"), s.wait(1.2), pv_still(),
+        s.set("Banner", "fight"), s.broadcast("banner"), s.set("POV On", 1),
+        *wave_count, s.set("Wave Num", 0),
+        s.repeat(V("Waves"), [
+            s.change("Wave Num", 1), *wave_total, s.set("Beaten", 0), s.set("Spawned", 0),
+            s.set("Enemy Max", V("Wave Total")), s.set("Enemy HP", V("Wave Total")),
+            s.set("Pop Text", join("WAVE ", join(V("Wave Num"), join(" of ", V("Waves"))))), s.broadcast("popup"),
+            s.until(or_(not_(lt(V("Beaten"), V("Wave Total"))), eq(V("POV On"), 0)), [
+                s.if_(and_(lt(V("POV Alive"), 3), lt(V("Spawned"), V("Wave Total"))), [
+                    s.change("Spawned", 1), *kinds, s.broadcast("pov spawn"), s.wait(0.9), pv_still(),
+                ]),
+                s.set("Enemy HP", sub(V("Wave Total"), V("Beaten"))),
+            ]),
+            s.if_(eq(V("POV On"), 0), [s.stop()]),
+            s.wait(0.8), pv_still(),
+        ]),
+        # the boss
+        s.broadcast("load enemy", wait=True), pv_still(),
+        s.set("Wave Phase", 0), s.set("POV Boss Alive", 1), s.set("Enemy HP", V("Enemy Max")),
+        s.play("alarm"), s.set("Banner", "boss"), s.broadcast("banner"), s.broadcast("pov boss"),
+        s.wait_until(or_(eq(V("POV Boss Alive"), 0), eq(V("POV On"), 0))), pv_still(),
+        s.if_(eq(V("POV On"), 0), [s.stop()]),
+        # stage clear: heal, XP, on to the next stage (after the last one, a tougher lap)
+        s.set("POV On", 0), s.play("win"), s.set("Banner", "stage clear"), s.broadcast("banner"),
+        s.change("Score", add(800, mul(V("Hero HP"), 5))), s.if_(gt(V("Score"), V("Best")), [s.set("Best", V("Score"))]),
+        s.set("XP Gain", 2), s.broadcast("gain xp"),
+        s.change("Hero HP", ARCADE_HEAL), s.if_(gt(V("Hero HP"), V("Hero Max")), [s.set("Hero HP", V("Hero Max"))]),
+        s.wait(2), pv_still(), s.change("Adv Stage", 1),
+        s.if_(gt(V("Adv Stage"), len(ADVENTURE)), [
+            s.set("Adv Stage", 1), s.change("Lap", 1),
+            s.set("Pop Text", join("LAP ", join(V("Lap"), "! Enemies are tougher!"))), s.broadcast("popup"), s.wait(1), pv_still(),
+        ]),
+        s.broadcast("pov stage"),
+        note="ADVENTURE (first person): waves of small enemies walk at you, then the stage's boss. "
+             "Beat it to heal and go on; after the Shadow Castle the stages go round again, tougher.",
+    )
+    # getting hit
+    s.on_msg(
+        "pov hurt",
+        s.if_(eq(V("POV On"), 1), [
+            s.if_(gt(V("Dodge Until"), TIMER), [
+                s.set("Pop Text", "DODGED!"), s.broadcast("popup"), s.play("perfect"),
+                s.if_(lt(V("Super"), 100), [s.change("Super", 6), s.if_(not_(lt(V("Super"), 100)), [s.set("Super", 100)])]),
+            ], [
+                s.change("Hero HP", mul(-1, V("POV Hurt"))), s.set("Combo", 0), s.play("hurt"), s.broadcast("pov flash red"),
+                s.broadcast("shake"),
+                s.if_(lt(V("Hero HP"), 1), [
+                    remember_session(s, "PO Run"),
+                    s.set("Hero HP", 0), s.set("POV On", 0), s.set("State", "over"), s.broadcast("pov clear"),
+                    s.play("ko"), s.set("Banner", "ko"), s.broadcast("banner"),
+                    s.if_(gt(V("Score"), V("Best")), [s.set("Best", V("Score"))]),
+                    s.wait(1.6), still_session(s, "PO Run"), s.broadcast("game over"),
+                ]),
+            ]),
+        ]),
+        note="An enemy's hit lands unless you were dodging. Out of health: GAME OVER (RETRY starts the stage again).",
+    )
+    s.on_msg("big hit sfx", s.play("big hit"))
+
+
 def declare_brawl(game):
     for name in ("B SY", "B X", "B Y", "B Dmg", "B Stock", "B Alive", "B Hit", "B KX", "B KY", "B Kind", "B Pool",
                  "Plat X1", "Plat Y1", "Plat X2", "Plat Y2", "Plat Bounce", "Plat Push", "Plat Art",
@@ -3134,6 +3538,8 @@ def build():
         ("Shot X", 999), ("Shot Live", 0), ("Shot Cancel", 0), ("Boom X", 0),
     ]:
         G(name, value)
+    for name, value in POV_VARS:   # first-person ADVENTURE
+        G(name, value)
 
     declare_brawl(game)
     game.list("M X")
@@ -3155,7 +3561,7 @@ def build():
         s.broadcast("intro"),
         note="Green flag. Best and Crown are kept, so a saved project remembers them. The paper intro plays first.",
     )
-    s.on_msg("show title", s.change("Session", 1), s.set("State", "title"), s.set("Fight On", 0), s.set("Wave Phase", 0), s.backdrop("Title"),
+    s.on_msg("show title", s.change("Session", 1), s.set("State", "title"), s.set("Fight On", 0), s.set("POV On", 0), s.set("Wave Phase", 0), s.backdrop("Title"),
              s.clear_fx(), s.hide_var("Score"), s.hide_var("Wave"), s.show_var("Best"))
     s.on_msg("choose hero", s.set("State", "select"), s.backdrop("Select"), s.hide_var("Best"))
 
@@ -3175,7 +3581,7 @@ def build():
               [s.set("Chapter", 1), s.broadcast("story scene")],
               [s.if_(eq(V("Mode"), "brawl"), [s.set("Score", 0), s.broadcast("brawl start")],
                      [s.if_(eq(V("Mode"), "adventure"),
-                            [s.set("Adv Stage", 1), s.set("Lap", 1), s.set("Score", 0), s.broadcast("adventure stage")],
+                            [s.set("Adv Stage", 1), s.set("Lap", 1), s.set("Score", 0), s.broadcast("pov stage")],
                             [s.set("Wave", 1), s.broadcast("start fight")])])]),
         note="Each fighter has different health, speed, punch, kick and super.",
     )
@@ -3193,7 +3599,7 @@ def build():
         "load enemy",
         s.if_(eq(V("Mode"), "practice"), [s.set("Enemy Type", 1), s.backdrop("Yard"), s.set("Pace", 1)]),
         s.if_(eq(V("Mode"), "adventure"), [
-            *[s.if_(eq(V("Adv Stage"), i), [s.set("Enemy Type", st["boss"]), s.backdrop(st["backdrop"])])
+            *[s.if_(eq(V("Adv Stage"), i), [s.set("Enemy Type", st["boss"]), s.backdrop(f"pov {st['pov']}")])
               for i, st in enumerate(ADVENTURE, start=1)],
             s.set("Pace", sub(1, mul(0.08, sub(V("Lap"), 1)))),
         ]),
@@ -3235,7 +3641,7 @@ def build():
         s.set("Fight On", 0), s.set("State", "fight"),
         s.broadcast("load enemy", wait=True), s_still("SF Run"),
         s.if_(and_(eq(V("Mode"), "arcade"), eq(V("Page HUD"), 0)), [s.show_var("Wave")],
-              [s.if_(not_(eq(V("Mode"), "adventure")), [s.set("Hero HP", V("Hero Max"))])]),
+              [s.set("Hero HP", V("Hero Max"))]),
         s.list_clear("M X"), s.repeat(3, [s.list_add("M X", 9999)]),
         s.if_(eq(V("Page HUD"), 0), [s.show_var("Score")]), s.hide_var("Best"),
         s.set("Minions", 0), s.set("Combo", 0), s.set("Weapon", "none"), s.set("Weapon Uses", 0), s.set("Boomerang Out", 0),
@@ -3355,65 +3761,6 @@ def build():
     debug_vars = ("FPS", "State", "Mode", "Fight On", "Hero HP", "Enemy HP", "Enemy Name", "Minions", "Power Level", "Brawl Live")
     s.on_msg("toggle debug", s.set("Debug", sub(1, V("Debug"))),
              s.if_(eq(V("Debug"), 1), [s.show_var(n) for n in debug_vars], [s.hide_var(n) for n in debug_vars]))
-    s.on_msg(
-        "adventure stage",
-        remember_session(s, "AS Run"),
-        s.set("Wave Phase", 1), s.set("Fight On", 0),
-        *[s.if_(eq(V("Adv Stage"), i), [s.set("Pop Text", f"STAGE {i}: {st['name']}"), s.set("Summon Kind", st["kind"])])
-          for i, st in enumerate(ADVENTURE, start=1)],
-        s.broadcast("start fight"), s.wait(0.6), s_still("AS Run"), s.broadcast("popup"),
-        note="ADVENTURE: a stage starts with waves of small enemies (the boss stays hidden), then the boss comes.",
-    )
-    s.local("Waves", 1)
-    s.local("Near", 9999)
-    s.local("I", 0)
-    s.define(
-        "aim at nearest",
-        # the hero turns toward the closest small enemy (Enemy X is what the hero faces)
-        s.set("Near", 99999), s.set("I", 0),
-        s.repeat(3, [
-            s.change("I", 1),
-            s.if_(and_(lt(item("M X", V("I")), 9000), lt(abs_(sub(item("M X", V("I")), V("Hero X"))), V("Near"))), [
-                s.set("Near", abs_(sub(item("M X", V("I")), V("Hero X")))), s.set("Enemy X", item("M X", V("I"))),
-            ]),
-        ]),
-    )
-    wave_counts = [s.if_(eq(V("Adv Stage"), i), [s.set("Waves", len(st["waves"]))]) for i, st in enumerate(ADVENTURE, start=1)]
-
-    def wave_size():
-        out = []
-        for i, st in enumerate(ADVENTURE, start=1):
-            for w, n in enumerate(st["waves"], start=1):
-                out.append(s.if_(and_(eq(V("Adv Stage"), i), eq(V("Wave Num"), w)), [s.set("Wave Total", add(n, sub(V("Lap"), 1)))]))
-        return out
-    s.on_msg(
-        "fight on",
-        remember_session(s, "FO Run"),
-        s.if_(and_(eq(V("Mode"), "adventure"), eq(V("Wave Phase"), 1)), [
-            *wave_counts, s.set("Wave Num", 0),
-            s.repeat(V("Waves"), [
-                s.change("Wave Num", 1), *wave_size(), s.set("Beaten", 0), s.set("Spawned", 0),
-                s.set("Enemy Max", V("Wave Total")), s.set("Enemy HP", V("Wave Total")),
-                s.set("Pop Text", join("WAVE ", join(V("Wave Num"), join(" of ", V("Waves"))))), s.broadcast("popup"),
-                s.until(or_(not_(lt(V("Beaten"), V("Wave Total"))), eq(V("Fight On"), 0)), [
-                    s.if_(and_(lt(V("Minions"), 3), lt(V("Spawned"), V("Wave Total"))), [
-                        s.change("Spawned", 1), s.set("Summon Count", 1), s.broadcast("ninja summon"), s.wait(0.45), s_still("FO Run"),
-                    ]),
-                    s.set("Enemy HP", sub(V("Wave Total"), V("Beaten"))),
-                    s.call("aim at nearest"),
-                ]),
-                s.if_(eq(V("Fight On"), 0), [s.stop()]),
-                s.wait(0.8), s_still("FO Run"),
-            ]),
-            # the boss arrives (its health is loaded first, so no hit can land while the bar still says "0 left")
-            s.broadcast("load enemy", wait=True), s_still("FO Run"), s.set("Wave Phase", 0), s.set("Enemy X", 170),
-            s.play("alarm"), s.set("Banner", "boss"), s.broadcast("banner"),
-            s.broadcast("boss enter", wait=True), s_still("FO Run"), s.wait(0.6), s_still("FO Run"),
-            s.broadcast("fight on"),
-        ]),
-        note="The waves: small enemies come in (up to 3 at once) until the wave is beaten; the enemy bar shows how many are left. "
-             "Then the boss arrives with a BOSS FIGHT! warning.",
-    )
     s.on_msg("enemy hurt", s.play("hit"))
     s.on_msg("charge start", s.play("charge"))
     s.on_msg("charge full", s.play("charged"), s.set("Pop Text", "FULL POWER!"), s.broadcast("popup"))
@@ -3458,19 +3805,7 @@ def build():
                 s.broadcast("gain xp"),
                 s.wait(2), s_still("ED Run"), s.change("Chapter", 1), s.broadcast("story scene"),
             ]),
-        ], [s.if_(eq(V("Mode"), "adventure"), [
-            s.play("win"), s.set("Banner", "stage clear"), s.broadcast("banner"),
-            s.change("Score", add(800, mul(V("Hero HP"), 5))),
-            s.set("XP Gain", 2), s.broadcast("gain xp"),
-            s.change("Hero HP", ARCADE_HEAL), s.if_(gt(V("Hero HP"), V("Hero Max")), [s.set("Hero HP", V("Hero Max"))]),
-            s.if_(gt(V("Score"), V("Best")), [s.set("Best", V("Score"))]),
-            s.wait(2), s_still("ED Run"), s.change("Adv Stage", 1),
-            s.if_(gt(V("Adv Stage"), len(ADVENTURE)), [
-                s.set("Adv Stage", 1), s.change("Lap", 1),
-                s.set("Pop Text", join("LAP ", join(V("Lap"), "! Enemies are tougher!"))), s.broadcast("popup"), s.wait(1), s_still("ED Run"),
-            ]),
-            s.broadcast("adventure stage"),
-        ], [
+        ], [s.if_(eq(V("Mode"), "adventure"), [], [
             s.play("win"), s.set("Banner", "wave clear"), s.broadcast("banner"),
             s.change("Score", add(200, mul(V("Wave"), 50))),
             s.set("XP Gain", 1), s.if_(or_(*[eq(V("Enemy Type"), b) for b in BOSSES]), [s.set("XP Gain", 2)]),
@@ -3480,7 +3815,7 @@ def build():
             s.if_(gt(V("Score"), V("Best")), [s.set("Best", V("Score"))]),
             s.wait(1.8), s_still("ED Run"), s.change("Wave", 1), s.broadcast("start fight"),
         ])]),
-        note="Adventure: heal and go on to the next stage. Story: next chapter, or the ending after the Shadow King. Arcade: heal a little and start the next, harder wave.",
+        note="Story: next chapter, or the ending after the Shadow King. Arcade: heal a little and start the next, harder wave.",
     )
     s.on_msg(
         "hero down",
@@ -3737,6 +4072,7 @@ def build():
     floor.on_msg("brawl start", floor.hide())
     floor.on_msg("intro", floor.hide())
     floor.on_msg("start fight", floor.show())
+    floor.on_msg("pov stage", floor.hide())
     floor.on_msg("show title", floor.show())
     floor.on_msg("shake", floor.repeat(3, [floor.goto(0, GROUND - 1), floor.wait(0.04), floor.goto(0, GROUND - 9), floor.wait(0.04)]),
                  floor.goto(0, GROUND - 5))
@@ -4057,7 +4393,8 @@ def build():
                     H.set("Want Dodge", 0), H.if_(eq(V("Hero Air"), 0), dodge),
                 ]),
             ], [
-                H.if_(not_(eq(V("State"), "brawl")), [
+                # (BRAWL and first-person ADVENTURE read the buttons themselves)
+                H.if_(and_(not_(eq(V("State"), "brawl")), not_(eq(V("State"), "pov"))), [
                     H.set("Want Punch", 0), H.set("Want Kick", 0), H.set("Want Dodge", 0), H.set("Want Super", 0),
                     H.set("Want Power", 0)]),
             ]),
@@ -4488,10 +4825,6 @@ def build():
         E.on_msg(m, E.hide())
     E.on_msg("fighters ready", E.show(), E.clear_fx(), E.size_to(V("Enemy Size")), E.point(-90), E.set("Enemy Facing", -1),
              E.goto(150, GROUND), epose("idle"), E.say(""), E.if_(eq(V("Wave Phase"), 1), [E.hide()]))
-    E.on_msg("boss enter", E.clear_fx(), E.size_to(V("Enemy Size")), E.point(-90), E.set("Enemy Facing", -1),
-             E.goto(170, GROUND), epose("idle"), E.set("Smoke X", 170), E.set("Smoke Y", add(GROUND, 40)), E.broadcast("smoke"),
-             E.show(), E.say(V("Enemy Title"), 1.2),
-             note="ADVENTURE: the stage boss bursts in after the waves.")
     E.on_msg("scene setup", E.show(), E.clear_fx(), E.size_to(V("Enemy Size")), E.point(-90), E.goto(150, GROUND), epose("idle"))
     E.on_msg("story scene", E.hide())
     E.on_msg("enemy line", E.say(V("Line")), E.set("Line Until", add(TIMER, V("Line Secs"))),
@@ -5110,7 +5443,7 @@ def build():
         b.on_flag(
             b.hide(),
             b.forever([
-                b.if_(and_(eq(V("State"), "fight"), eq(V("Page HUD"), 0)), [
+                b.if_(and_(or_(eq(V("State"), "fight"), eq(V("State"), "pov")), eq(V("Page HUD"), 0)), [
                     b.set("Pct", mul(div(value, maximum), 100)),
                     b.if_(lt(V("Pct"), 1), [b.set("Pct", 1)]),
                     b.size_to(V("Pct")),
@@ -5128,7 +5461,7 @@ def build():
     def track(name, x, y, width, height, anchor_right=False):
         t = game.sprite(name, x=x, y=y, rotation="don't rotate")
         t.costume("track", bar_svg(width, height, "#334155"), width if anchor_right else 0, height / 2)
-        t.on_flag(t.hide(), t.forever([t.if_(and_(eq(V("State"), "fight"), eq(V("Page HUD"), 0)), [t.goto(x, y), t.show()], [t.hide()])]))
+        t.on_flag(t.hide(), t.forever([t.if_(and_(or_(eq(V("State"), "fight"), eq(V("State"), "pov")), eq(V("Page HUD"), 0)), [t.goto(x, y), t.show()], [t.hide()])]))
         return t
 
     track("Hero Bar Back", -228, 156, 150, 16)
@@ -5142,7 +5475,7 @@ def build():
     for h in HEROES:
         hero_tag.costume(h["key"], tag_svg(h["name"], h["color"]), 0, 10)
     hero_tag.on_flag(hero_tag.hide(), hero_tag.forever([
-        hero_tag.if_(and_(eq(V("State"), "fight"), eq(V("Page HUD"), 0)), [hero_tag.wear(V("Hero Name")), hero_tag.goto(-228, 174), hero_tag.show()],
+        hero_tag.if_(and_(or_(eq(V("State"), "fight"), eq(V("State"), "pov")), eq(V("Page HUD"), 0)), [hero_tag.wear(V("Hero Name")), hero_tag.goto(-228, 174), hero_tag.show()],
                      [hero_tag.hide()])]))
     enemy_tag = game.sprite("Enemy Tag", x=228, y=174, rotation="don't rotate")
     for e in ENEMIES:
@@ -5150,7 +5483,7 @@ def build():
         enemy_tag.costume(e["key"], tag_svg(word, e["color"] if e["n"] != KING else "#581c87"), 12 + 10 * len(word), 10)
     enemy_tag.costume("squad", tag_svg("ENEMY WAVE", "#b45309"), 12 + 10 * len("ENEMY WAVE"), 10)
     enemy_tag.on_flag(enemy_tag.hide(), enemy_tag.forever([
-        enemy_tag.if_(and_(eq(V("State"), "fight"), eq(V("Page HUD"), 0)), [
+        enemy_tag.if_(and_(or_(eq(V("State"), "fight"), eq(V("State"), "pov")), eq(V("Page HUD"), 0)), [
             enemy_tag.if_(eq(V("Wave Phase"), 1), [enemy_tag.wear("squad")], [enemy_tag.wear(V("Enemy Name"))]),
             enemy_tag.goto(228, 174), enemy_tag.show()],
                       [enemy_tag.hide()])]))
@@ -5204,6 +5537,7 @@ def build():
     SP.on_msg("enemy hurt", SP.if_(eq(V("Is Clone"), 0), [SP.goto(V("Enemy X"), add(GROUND, 60)), SP.clone()]),
               note="Only the original makes sparks; clones hear messages too.")
     SP.on_msg("hero hurt", SP.if_(eq(V("Is Clone"), 0), [SP.goto(V("Hero X"), add(GROUND, 50)), SP.clone()]))
+    SP.on_msg("pov spark", SP.if_(eq(V("Is Clone"), 0), [SP.goto(V("Spark X"), V("Spark Y")), SP.clone()]))
     SP.on_clone(SP.set("Is Clone", 1), SP.point(rnd(0, 90)), SP.size_to(40), SP.show(), SP.front(),
                 SP.repeat(5, [SP.size_by(14), SP.effect_by("GHOST", 18), SP.wait(0.02)]), SP.delete_clone())
 
@@ -5285,7 +5619,7 @@ def build():
     K.on_msg("game over", K.if_(eq(V("Mode"), "arcade"), [K.wear("arcade over")], [K.wear("game over")]),
              K.if_(eq(V("Mode"), "brawl"), [K.if_(eq(V("Brawl Winner"), V("My Slot")), [K.wear("brawl win")], [K.wear("brawl lose")])]),
              K.size_to(85), K.goto(0, -5), K.show(), K.front())
-    for m in ("show title", "choose hero", "start fight", "fight on", "brawl start"):
+    for m in ("show title", "choose hero", "start fight", "fight on", "brawl start", "pov stage"):
         K.on_msg(m, K.hide(), K.size_to(100))
 
     C.on_msg("crown fall", C.goto(V("Hero X"), 190), C.show(), C.front(),
@@ -5420,14 +5754,14 @@ def build():
 
     retry = button("Retry Button", "RETRY", "#16a34a", -70, -150, width=100, height=48, size=16)
     retry.on_msg("game over", retry.goto(-70, -150), retry.show(), retry.front())
-    for m in ("show title", "start fight", "brawl start"):
+    for m in ("show title", "start fight", "brawl start", "pov stage"):
         retry.on_msg(m, retry.hide())
     retry.on_click(
         retry.hide(),
         retry.if_(eq(V("Mode"), "arcade"), [retry.set("Wave", 1), retry.set("Score", 0), retry.set("Hero HP", V("Hero Max"))]),
         retry.set("Super", 0),
         retry.if_(eq(V("Mode"), "brawl"), [retry.set("Score", 0), retry.broadcast("brawl start")], [
-            retry.if_(eq(V("Mode"), "adventure"), [retry.set("Hero HP", V("Hero Max")), retry.broadcast("adventure stage")],
+            retry.if_(eq(V("Mode"), "adventure"), [retry.set("Hero HP", V("Hero Max")), retry.broadcast("pov stage")],
                       [retry.broadcast("start fight")])]),
         note="Story: try the same chapter again (no talking). Arcade: a new run from wave 1.",
     )
@@ -5435,7 +5769,7 @@ def build():
     home = button("Home Button", "HOME", "#475569", 70, -150, width=100, height=48, size=16)
     home.on_msg("game over", home.goto(70, -150), home.show(), home.front())
     home.on_msg("show home", home.goto(0, -150), home.show(), home.front())
-    for m in ("show title", "start fight", "brawl start"):
+    for m in ("show title", "start fight", "brawl start", "pov stage"):
         home.on_msg(m, home.hide())
     home.on_click(home.hide(), home.broadcast("show title"))
 
@@ -5444,12 +5778,14 @@ def build():
     quit_btn.on_msg("fight on", quit_btn.if_(eq(V("Page HUD"), 0), [quit_btn.goto(0, 165), quit_btn.show(), quit_btn.front()]))
     quit_btn.on_msg("brawl go", quit_btn.if_(eq(V("Page HUD"), 0), [quit_btn.goto(0, 165), quit_btn.show(), quit_btn.front()]))
     quit_btn.on_msg("brawl end", quit_btn.hide())
+    quit_btn.on_msg("pov stage", quit_btn.if_(eq(V("Page HUD"), 0), [quit_btn.goto(0, 165), quit_btn.show(), quit_btn.front()]))
     quit_btn.on_msg("choose hero", quit_btn.goto(-218, -160), quit_btn.show(), quit_btn.front())
     for m in ("show title", "hero down", "enemy down", "story scene", "hero picked"):
         quit_btn.on_msg(m, quit_btn.hide())
     quit_btn.on_click(quit_btn.hide(), quit_btn.set("Fight On", 0), quit_btn.broadcast("show title"),
                       note="Back to the title at any time.")
 
+    build_pov(game, s)
     game.brawl_slots = build_brawl(game, s, button, FIGHT_HIDE)
     hands = [costume_hand(c["name"], "hero") for c in game.get("Hero").costumes]
     ehands = [costume_hand(c["name"], "enemy") for c in game.get("Enemy").costumes]

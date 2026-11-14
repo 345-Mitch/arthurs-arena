@@ -42,8 +42,8 @@ HTML = DIST / "arthurs-arena.html"
 APK = DIST / "arthurs-arena.apk"
 TOOLS = Path(os.environ.get("ARENA_TOOLS", Path.home() / ".cache" / "arthurs-arena-android"))
 
-VERSION_CODE = 34
-VERSION_NAME = "4.3"
+VERSION_CODE = 35
+VERSION_NAME = "4.4"
 MIN_SDK = 24  # Android 7.0 and newer
 TARGET_SDK = 34
 
